@@ -1,0 +1,67 @@
+# ============================================================================
+# FactoryFlow ERP — .gitignore
+# ============================================================================
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+*.egg
+dist/
+build/
+.eggs/
+*.whl
+
+# --- Virtual Environments ---
+venv/
+.venv/
+env/
+
+# --- IDE ---
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# --- Environment Files ---
+.env
+.env.*
+*.env
+backend/.env
+!.env.example
+!backend/.env.example
+
+# --- Database ---
+*.db
+*.sqlite3
+
+# --- Node / Frontend ---
+node_modules/
+frontend/dist/
+frontend/build/
+.vercel/
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Docker ---
+factoryflow_pgdata/
+
+# --- Testing ---
+.coverage
+htmlcov/
+.pytest_cache/
+
+# --- Alembic ---
+# Keep versions tracked
+!backend/alembic/versions/.gitkeep
+
+# --- Logs ---
+*.log
+
+# --- Problem Statement (keep for reference) ---
+# *.pdf

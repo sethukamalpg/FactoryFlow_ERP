@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+/* FactoryFlow ERP — Industrial Ledger Typography */
+@theme {
+  --font-mono: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas,
+    'DejaVu Sans Mono', monospace;
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --color-erp-dark: #0f172a;
+  --color-erp-surface: #1e293b;
+  --color-erp-border: #334155;
+  --color-erp-accent: #3b82f6;
+  --color-erp-success: #22c55e;
+  --color-erp-warning: #f59e0b;
+  --color-erp-danger: #ef4444;
+  --color-erp-text: #f1f5f9;
+  --color-erp-muted: #94a3b8;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-erp-dark);
+  color: var(--color-erp-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Tabular nums for all numeric data in tables */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+}
