@@ -20,9 +20,13 @@ class Settings(BaseSettings):
     DB_POOL_PRE_PING: bool = True
 
     # Security
-    JWT_SECRET_KEY: str = Field(
+    SECRET_KEY: str = Field(
         default="factoryflow_cdi_winter_internship_secret_key_change_in_production_32bytes_min",
         description="Secret key for JWT generation"
+    )
+    JWT_SECRET_KEY: str = Field(
+        default="factoryflow_cdi_winter_internship_secret_key_change_in_production_32bytes_min",
+        description="Secret key for JWT generation (legacy alias)"
     )
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 12  # 12 hours
