@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey,
-    Integer, Numeric, String, text,
+    Integer, Numeric, String, UniqueConstraint, text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -76,6 +76,7 @@ class BomVersion(Base):
     __table_args__ = (
         CheckConstraint("base_yield_weight_g > 0", name="ck_bv_yield_weight_pos"),
         CheckConstraint("variance_threshold_pct >= 0", name="ck_bv_var_pct_nonneg"),
+        UniqueConstraint("bom_id", "version_number", name="uq_bom_versions_bom_ver"),
     )
 
     bom: Mapped["Bom"] = relationship("Bom", back_populates="versions")
@@ -110,6 +111,7 @@ class BomLine(Base):
 
     __table_args__ = (
         CheckConstraint("qty_per_batch > 0", name="ck_bom_lines_qty_pos"),
+        UniqueConstraint("bom_version_id", "item_id", name="uq_bom_lines_ver_item"),
     )
 
     bom_version: Mapped["BomVersion"] = relationship("BomVersion", back_populates="bom_lines")
@@ -222,6 +224,10 @@ class ProductionRun(Base):
         CheckConstraint("labour_cost >= 0", name="ck_pr_labour_cost_nonneg"),
         CheckConstraint("overhead_cost >= 0", name="ck_pr_overhead_cost_nonneg"),
         CheckConstraint("total_batch_cost >= 0", name="ck_pr_total_batch_cost_nonneg"),
+        CheckConstraint("good_output_packets IS NULL OR good_output_packets >= 0", name="ck_pr_good_output_nonneg"),
+        CheckConstraint("damaged_pouches IS NULL OR damaged_pouches >= 0", name="ck_pr_damaged_pouches_nonneg"),
+        CheckConstraint("cartons_used IS NULL OR cartons_used >= 0", name="ck_pr_cartons_used_nonneg"),
+        CheckConstraint("scaling_factor IS NULL OR scaling_factor > 0", name="ck_pr_scaling_factor_pos"),
     )
 
     bom_version: Mapped["BomVersion"] = relationship("BomVersion", back_populates="production_runs")

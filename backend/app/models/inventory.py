@@ -118,6 +118,7 @@ class FifoCostLayer(Base):
         Index("ix_fifo_layers_fifo", "item_id", "created_at", "id"),
         CheckConstraint("initial_qty_base > 0", name="ck_fcl_initial_qty_pos"),
         CheckConstraint("remaining_qty_base >= 0", name="ck_fcl_remaining_qty_nonneg"),
+        CheckConstraint("remaining_qty_base <= initial_qty_base", name="ck_fcl_remaining_lte_initial"),
         CheckConstraint("unit_cost_base > 0", name="ck_fcl_unit_cost_pos"),
     )
 

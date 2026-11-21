@@ -1,8 +1,7 @@
 """
 Pytest fixtures for FactoryFlow backend test suite.
-Uses SQLite in-memory for fast isolated unit tests (no Docker required in CI).
-Phase 2 integration tests (test_phase2_models.py) use their own engine fixture
-that connects directly to the DATABASE_URL set in the environment.
+Supports PostgreSQL (Supabase / local Docker) with per-test transaction rollback
+via SQLAlchemy 2.0 join_transaction_mode="create_savepoint", and SQLite fallback.
 """
 import os
 import pytest
@@ -10,62 +9,116 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
 from fastapi.testclient import TestClient
 
-# Only force SQLite if DATABASE_URL is not already set to a real Postgres URL
-_existing_url = os.environ.get("DATABASE_URL", "")
-if not _existing_url.startswith("postgresql"):
-    os.environ["DATABASE_URL"] = "sqlite:///./test_factoryflow.db"
+
+def _get_database_url() -> str:
+    url = os.environ.get("DATABASE_URL")
+    if url:
+        return url
+    for p in [".env", "../.env", "backend/.env"]:
+        if os.path.exists(p):
+            with open(p, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line.startswith("DATABASE_URL=") and not line.startswith("#"):
+                        return line.split("=", 1)[1].strip()
+    return "sqlite:///./test_factoryflow.db"
+
+
+DATABASE_URL = _get_database_url()
+os.environ["DATABASE_URL"] = DATABASE_URL
+IS_POSTGRES = DATABASE_URL.startswith("postgresql")
+
+# Set up engine
+if IS_POSTGRES:
+    engine = create_engine(
+        DATABASE_URL,
+        pool_pre_ping=True,
+        pool_size=5,
+        max_overflow=10,
+    )
+else:
+    engine = create_engine(
+        DATABASE_URL,
+        connect_args={"check_same_thread": False},
+    )
+
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 from app.db.base import Base  # noqa: E402
 from app.core.database import get_db  # noqa: E402
 from app.main import app  # noqa: E402
 
-SQLALCHEMY_TEST_URL = os.environ.get("DATABASE_URL", "sqlite:///./test_factoryflow.db")
-# Phase 1 unit tests always use SQLite
-SQLITE_URL = "sqlite:///./test_factoryflow.db"
-
-engine = create_engine(SQLITE_URL, connect_args={"check_same_thread": False})
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+_active_test_connection = None
+_active_test_session = None
 
 
 def override_get_db():
-    db = TestingSessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+    if _active_test_session is not None:
+        yield _active_test_session
+    else:
+        session = TestingSessionLocal()
+        try:
+            yield session
+        finally:
+            session.close()
 
 
 app.dependency_overrides[get_db] = override_get_db
 
 
 @pytest.fixture(scope="session", autouse=True)
-def create_test_database():
-    """Create all tables at start of test session, drop at end."""
-    Base.metadata.create_all(bind=engine)
-    yield
-    Base.metadata.drop_all(bind=engine)
-    engine.dispose()
-    # Clean up test database file (Windows may hold a lock briefly)
-    db_path = "./test_factoryflow.db"
-    if os.path.exists(db_path):
-        try:
-            os.remove(db_path)
-        except PermissionError:
-            pass  # Windows file lock; file is harmless and gitignored
+def setup_test_database():
+    """Only create/drop tables if using SQLite fallback; never against live PostgreSQL."""
+    if not IS_POSTGRES:
+        Base.metadata.create_all(bind=engine)
+        yield
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()
+        db_path = "./test_factoryflow.db"
+        if os.path.exists(db_path):
+            try:
+                os.remove(db_path)
+            except PermissionError:
+                pass
+    else:
+        yield
+        engine.dispose()
 
 
 @pytest.fixture(scope="function")
-def db_session() -> Session:
-    """Provide a transactional database session that rolls back after each test."""
-    session = TestingSessionLocal()
-    try:
-        yield session
-    finally:
-        session.rollback()
-        session.close()
+def db_session():
+    """
+    Provide a transactional database session.
+    On PostgreSQL: uses an outer transaction + SAVEPOINT so db.commit() won't persist junk data.
+    On SQLite: uses standard rollback on close.
+    """
+    global _active_test_connection, _active_test_session
+    if IS_POSTGRES:
+        conn = engine.connect()
+        outer_tx = conn.begin()
+        session = Session(bind=conn, join_transaction_mode="create_savepoint")
+        _active_test_connection = conn
+        _active_test_session = session
+        try:
+            yield session
+        finally:
+            session.close()
+            outer_tx.rollback()
+            conn.close()
+            _active_test_session = None
+            _active_test_connection = None
+    else:
+        session = TestingSessionLocal()
+        _active_test_session = session
+        try:
+            yield session
+        finally:
+            session.rollback()
+            session.close()
+            _active_test_session = None
 
 
-@pytest.fixture(scope="module")
-def client() -> TestClient:
-    """FastAPI TestClient that uses the SQLite test database."""
+@pytest.fixture(scope="function")
+def client(db_session) -> TestClient:
+    """FastAPI TestClient bound to the isolated db_session transaction."""
     return TestClient(app)

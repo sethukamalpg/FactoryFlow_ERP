@@ -1,4 +1,4 @@
-"""FactoryFlow Phase 2: All 25 domain tables + PostgreSQL immutability triggers.
+"""FactoryFlow Phase 2: All 29 domain & supporting tables + PostgreSQL immutability triggers.
 
 Revision: phase2_initial_schema
 """

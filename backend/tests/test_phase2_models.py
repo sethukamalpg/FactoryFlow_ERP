@@ -1,5 +1,5 @@
 """
-Phase 2 Test Suite — Verifies all 25 tables, constraints, indexes,
+Phase 2 Test Suite — Verifies all 29 tables, constraints, indexes,
 and PostgreSQL PL/pgSQL immutability triggers against Supabase PostgreSQL 16.
 
 Run:
@@ -14,7 +14,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import sessionmaker, Session
 
 # ── Database setup ─────────────────────────────────────────────────────────────
 def _load_db_url() -> str:
@@ -42,16 +42,27 @@ def engine():
     eng.dispose()
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="function")
 def db(engine):
-    Session = sessionmaker(bind=engine)
-    session = Session()
-    yield session
-    session.close()
+    """
+    Per-test database session using an outer transaction with
+    join_transaction_mode="create_savepoint". When existing tests call
+    db.commit(), it commits the savepoint, and outer_tx.rollback() in teardown
+    guarantees ZERO junk rows persist to Supabase.
+    """
+    conn = engine.connect()
+    outer_tx = conn.begin()
+    session = Session(bind=conn, join_transaction_mode="create_savepoint")
+    try:
+        yield session
+    finally:
+        session.close()
+        outer_tx.rollback()
+        conn.close()
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 1. SCHEMA — All 25 tables must exist
+# 1. SCHEMA — All 29 tables must exist
 # ══════════════════════════════════════════════════════════════════════════════
 EXPECTED_TABLES = [
     "users", "suppliers", "customers", "items", "product_variants",

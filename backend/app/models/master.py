@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Integer,
-    Numeric, String, text,
+    Numeric, String, UniqueConstraint, text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -183,6 +183,8 @@ class ProductVariant(Base):
         CheckConstraint("pack_weight_g > 0", name="ck_pv_pack_weight_pos"),
         CheckConstraint("packets_per_carton > 0", name="ck_pv_ppc_pos"),
         CheckConstraint("selling_price >= 0", name="ck_pv_selling_price_nonneg"),
+        UniqueConstraint("item_id", name="uq_product_variants_item_id"),
+        CheckConstraint("shelf_life_days > 0", name="ck_pv_shelf_life_pos"),
     )
 
     item: Mapped["Item"] = relationship("Item", back_populates="product_variants")

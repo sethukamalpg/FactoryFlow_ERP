@@ -155,6 +155,7 @@ class Invoice(Base):
         CheckConstraint("sgst_amount >= 0", name="ck_inv_sgst_nonneg"),
         CheckConstraint("igst_amount >= 0", name="ck_inv_igst_nonneg"),
         CheckConstraint("grand_total >= 0", name="ck_inv_grand_total_nonneg"),
+        CheckConstraint("NOT ((cgst_amount > 0 OR sgst_amount > 0) AND igst_amount > 0)", name="ck_inv_gst_mutually_exclusive"),
     )
 
     customer: Mapped["Customer"] = relationship("Customer", back_populates="invoices")  # noqa: F821
@@ -192,6 +193,7 @@ class InvoiceLine(Base):
         CheckConstraint("qty > 0", name="ck_il_qty_pos"),
         CheckConstraint("unit_price >= 0", name="ck_il_price_nonneg"),
         CheckConstraint("gst_rate >= 0", name="ck_il_gst_rate_nonneg"),
+        CheckConstraint("NOT ((cgst_amount > 0 OR sgst_amount > 0) AND igst_amount > 0)", name="ck_il_gst_mutually_exclusive"),
     )
 
     invoice: Mapped["Invoice"] = relationship("Invoice", back_populates="lines")
