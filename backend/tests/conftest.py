@@ -1,6 +1,8 @@
 """
 Pytest fixtures for FactoryFlow backend test suite.
-Uses SQLite in-memory for fast isolated tests (no Docker required in CI).
+Uses SQLite in-memory for fast isolated unit tests (no Docker required in CI).
+Phase 2 integration tests (test_phase2_models.py) use their own engine fixture
+that connects directly to the DATABASE_URL set in the environment.
 """
 import os
 import pytest
@@ -8,16 +10,20 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
 from fastapi.testclient import TestClient
 
-# Force SQLite for tests before importing app modules
-os.environ["DATABASE_URL"] = "sqlite:///./test_factoryflow.db"
+# Only force SQLite if DATABASE_URL is not already set to a real Postgres URL
+_existing_url = os.environ.get("DATABASE_URL", "")
+if not _existing_url.startswith("postgresql"):
+    os.environ["DATABASE_URL"] = "sqlite:///./test_factoryflow.db"
 
 from app.db.base import Base  # noqa: E402
 from app.core.database import get_db  # noqa: E402
 from app.main import app  # noqa: E402
 
-SQLALCHEMY_TEST_URL = "sqlite:///./test_factoryflow.db"
+SQLALCHEMY_TEST_URL = os.environ.get("DATABASE_URL", "sqlite:///./test_factoryflow.db")
+# Phase 1 unit tests always use SQLite
+SQLITE_URL = "sqlite:///./test_factoryflow.db"
 
-engine = create_engine(SQLALCHEMY_TEST_URL, connect_args={"check_same_thread": False})
+engine = create_engine(SQLITE_URL, connect_args={"check_same_thread": False})
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
