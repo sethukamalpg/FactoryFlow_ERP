@@ -4,6 +4,7 @@ Supports PostgreSQL (Supabase / local Docker) with per-test transaction rollback
 via SQLAlchemy 2.0 join_transaction_mode="create_savepoint", and SQLite fallback.
 """
 import os
+os.environ["TESTING"] = "1"
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
@@ -122,3 +123,21 @@ def db_session():
 def client(db_session) -> TestClient:
     """FastAPI TestClient bound to the isolated db_session transaction."""
     return TestClient(app)
+
+
+@pytest.fixture(scope="session")
+def demo_tokens():
+    """Pre-computed JWT access tokens for the 5 demo roles for instant test auth."""
+    from app.core.security import create_access_token
+    users = {
+        "SALESMAN": {"id": "3a389377-331c-4cfc-be33-c4b71fa58970", "email": "salesman@factoryflow.in"},
+        "ADMIN": {"id": "b6d19962-0eb6-42c1-b509-3b0c3546c582", "email": "admin@factoryflow.in"},
+        "PRODUCTION": {"id": "8d167fa4-b33a-44eb-be43-5bb7ebc4a72a", "email": "production@factoryflow.in"},
+        "AUDITOR": {"id": "f53cb3cf-0b5f-415f-8e3e-8299d7e144b1", "email": "auditor@factoryflow.in"},
+        "OWNER": {"id": "a8a3a1f5-bcb7-477f-b804-e8c5867a3178", "email": "owner@factoryflow.in"},
+    }
+    tokens = {}
+    for role, info in users.items():
+        token = create_access_token(info["id"], email=info["email"], role=role)
+        tokens[role] = {"Authorization": f"Bearer {token}"}
+    return tokens

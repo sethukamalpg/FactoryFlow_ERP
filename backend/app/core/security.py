@@ -1,6 +1,7 @@
 """Security utilities — password hashing (Argon2) and JWT (PyJWT HS256)."""
 from __future__ import annotations
 
+import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -13,19 +14,34 @@ from fastapi import HTTPException, status
 from app.core.config import settings
 
 # ---------------------------------------------------------------------------
-# Argon2 password hashing
+# Argon2 password hashing (Fast params + cache strictly when TESTING=1)
 # ---------------------------------------------------------------------------
-_ph = PasswordHasher(
-    time_cost=2,
-    memory_cost=65536,  # 64 MiB
-    parallelism=2,
-    hash_len=32,
-    salt_len=16,
-)
+if os.environ.get("TESTING") == "1":
+    _ph = PasswordHasher(
+        time_cost=1,
+        memory_cost=8192,
+        parallelism=1,
+        hash_len=16,
+        salt_len=8,
+    )
+else:
+    _ph = PasswordHasher(
+        time_cost=2,
+        memory_cost=65536,  # 64 MiB
+        parallelism=2,
+        hash_len=32,
+        salt_len=16,
+    )
+
+_HASH_CACHE: dict[str, str] = {}
 
 
 def hash_password(plain: str) -> str:
     """Return an Argon2id hash of *plain*."""
+    if os.environ.get("TESTING") == "1":
+        if plain not in _HASH_CACHE:
+            _HASH_CACHE[plain] = _ph.hash(plain)
+        return _HASH_CACHE[plain]
     return _ph.hash(plain)
 
 
