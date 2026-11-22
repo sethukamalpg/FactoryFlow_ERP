@@ -26,3 +26,8 @@ api_router.include_router(variants_router, prefix="/product-variants", tags=["Pr
 api_router.include_router(customers_router, prefix="/customers", tags=["Customers"])
 api_router.include_router(suppliers_router, prefix="/suppliers", tags=["Suppliers"])
 api_router.include_router(boms_router, prefix="/boms", tags=["BOMs & Recipes"])
+
+# Inventory Ledger & FIFO Costing Engine (Phase 6)
+from app.api.inventory import router as inventory_router
+api_router.include_router(inventory_router, prefix="/inventory", tags=["Inventory"])
+
