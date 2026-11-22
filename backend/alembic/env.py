@@ -18,8 +18,14 @@ from app.db.base import Base  # noqa: E402
 # Alembic Config object
 config = context.config
 
-# Override sqlalchemy.url from env var if present
+# Override sqlalchemy.url from env var or settings if present
 database_url = os.environ.get("DATABASE_URL")
+if not database_url:
+    try:
+        from app.core.config import settings
+        database_url = settings.DATABASE_URL
+    except Exception:
+        pass
 if database_url:
     config.set_main_option("sqlalchemy.url", database_url)
 

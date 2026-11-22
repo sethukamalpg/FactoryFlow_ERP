@@ -22,6 +22,7 @@ from app.dependencies.auth import get_current_user
 from app.models.audit import AuditLog
 from app.models.users import User, UserRole
 from app.schemas.auth import LoginRequest, TokenResponse, UserMeResponse
+from app.services.audit_service import record_audit_event
 
 router = APIRouter()
 _bearer = HTTPBearer(auto_error=False)
@@ -38,15 +39,15 @@ def _write_audit(
     ip_address: str | None = None,
 ) -> None:
     """Insert an immutable audit log row."""
-    log = AuditLog(
-        user_id=user_id,
-        role=role,
+    record_audit_event(
+        db,
         action=action,
         entity_type=entity_type,
         entity_id=entity_id,
+        user_id=user_id,
+        role=role,
         ip_address=ip_address,
     )
-    db.add(log)
     db.commit()
 
 

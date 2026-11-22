@@ -57,6 +57,8 @@ class IdempotencyKey(Base):
     client_uuid: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     # Which endpoint this key is for (e.g. POST /api/v1/orders)
     endpoint: Mapped[str] = mapped_column(String(255), nullable=False)
+    # SHA-256 hash of the request payload to detect payload mutation
+    request_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     # HTTP status code of the first successful response (for replaying)
     response_status: Mapped[int | None] = mapped_column(nullable=True)
     # JSON response body stored as text (replayed on duplicate requests)
