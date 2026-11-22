@@ -62,6 +62,24 @@ def create_customer(
     return CustomerResponse.model_validate(customer)
 
 
+# ---------------------------------------------------------------------------
+# Customer Receivables Summary (Phase 10)
+# ---------------------------------------------------------------------------
+from app.schemas.sales import CustomerReceivablesSummary
+from app.services.sales_service import get_customer_receivables
+
+
+@router.get("/{id}/receivables", response_model=CustomerReceivablesSummary, status_code=status.HTTP_200_OK)
+def get_customer_receivables_route(
+    id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_read_users),
+) -> CustomerReceivablesSummary:
+    """Retrieve full receivables ledger and invoice aging for a customer."""
+    return get_customer_receivables(db, customer_id=id)
+
+
+
 @router.get("", response_model=CustomerListResponse, status_code=status.HTTP_200_OK)
 def list_customers(
     state_code: str | None = None,
@@ -169,6 +187,24 @@ def update_customer(
     return CustomerResponse.model_validate(customer)
 
 
+# ---------------------------------------------------------------------------
+# Customer Receivables Summary (Phase 10)
+# ---------------------------------------------------------------------------
+from app.schemas.sales import CustomerReceivablesSummary
+from app.services.sales_service import get_customer_receivables
+
+
+@router.get("/{id}/receivables", response_model=CustomerReceivablesSummary, status_code=status.HTTP_200_OK)
+def get_customer_receivables_route(
+    id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_read_users),
+) -> CustomerReceivablesSummary:
+    """Retrieve full receivables ledger and invoice aging for a customer."""
+    return get_customer_receivables(db, customer_id=id)
+
+
+
 @router.patch("/{id}/deactivate", response_model=CustomerResponse, status_code=status.HTTP_200_OK)
 @router.delete("/{id}", response_model=CustomerResponse, status_code=status.HTTP_200_OK)
 def deactivate_customer(
@@ -198,3 +234,21 @@ def deactivate_customer(
     db.commit()
     db.refresh(customer)
     return CustomerResponse.model_validate(customer)
+
+
+# ---------------------------------------------------------------------------
+# Customer Receivables Summary (Phase 10)
+# ---------------------------------------------------------------------------
+from app.schemas.sales import CustomerReceivablesSummary
+from app.services.sales_service import get_customer_receivables
+
+
+@router.get("/{id}/receivables", response_model=CustomerReceivablesSummary, status_code=status.HTTP_200_OK)
+def get_customer_receivables_route(
+    id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_read_users),
+) -> CustomerReceivablesSummary:
+    """Retrieve full receivables ledger and invoice aging for a customer."""
+    return get_customer_receivables(db, customer_id=id)
+

@@ -39,4 +39,23 @@ api_router.include_router(purchases_router, prefix="/purchases", tags=["Purchase
 from app.api.production_runs import router as production_runs_router
 api_router.include_router(production_runs_router, prefix="/production-runs", tags=["Production Runs"])
 
+# Sales Orders — SHORTAGE_WARNING deficit calculation (Phase 9)
+from app.api.orders import router as orders_router
+api_router.include_router(orders_router, prefix="/orders", tags=["Sales Orders"])
+
+# GST Invoices — TN 2.5% CGST+SGST / non-TN 5% IGST, 403 DELETE, Credit Notes, PDF (Phase 10)
+from app.api.invoices import router as invoices_router
+api_router.include_router(invoices_router, prefix="/invoices", tags=["Invoices"])
+
+# Customer Payments & Receivables (Phase 10)
+from app.api.payments import router as payments_router
+api_router.include_router(payments_router, prefix="/payments", tags=["Payments"])
+
+# FEFO Multi-Batch Dispatches (Phase 11)
+from app.api.dispatches import router as dispatches_router
+api_router.include_router(dispatches_router, prefix="/dispatches", tags=["Dispatches"])
+
+# Food-Safety Batch Traceability — /api/traceability/batch/{batch_code} (Phase 11)
+from app.api.traceability import router as traceability_router
+api_router.include_router(traceability_router, prefix="/traceability", tags=["Traceability"])
 
