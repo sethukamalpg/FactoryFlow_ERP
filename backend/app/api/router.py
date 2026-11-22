@@ -59,3 +59,14 @@ api_router.include_router(dispatches_router, prefix="/dispatches", tags=["Dispat
 from app.api.traceability import router as traceability_router
 api_router.include_router(traceability_router, prefix="/traceability", tags=["Traceability"])
 
+# Auditor Reports & Owner Dashboard (Phase 12)
+from app.api.reports import reports_router, dashboard_router
+api_router.include_router(reports_router)
+api_router.include_router(dashboard_router)
+
+# Evaluator God-Mode Demo & Section 5 Benchmark
+from app.api.benchmark import benchmark_router
+api_router.include_router(benchmark_router)
+
+
+
