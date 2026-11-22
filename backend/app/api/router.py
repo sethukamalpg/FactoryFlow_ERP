@@ -31,3 +31,7 @@ api_router.include_router(boms_router, prefix="/boms", tags=["BOMs & Recipes"])
 from app.api.inventory import router as inventory_router
 api_router.include_router(inventory_router, prefix="/inventory", tags=["Inventory"])
 
+# Purchases & Supplier Ledger (Phase 7)
+from app.api.purchases import router as purchases_router
+api_router.include_router(purchases_router, prefix="/purchases", tags=["Purchases"])
+

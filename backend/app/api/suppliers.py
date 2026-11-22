@@ -1,9 +1,9 @@
-"""Suppliers API router: CRUD + soft-deactivate + filtering."""
+"""Suppliers API router: CRUD + soft-deactivate + filtering + purchase history."""
 from __future__ import annotations
 
 import math
 import uuid
-from typing import Annotated
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_, select
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.dependencies.auth import auditor_read_only_guard, require_roles
 from app.models.master import Supplier
+from app.models.purchase import Purchase
 from app.models.users import User, UserRole
 from app.schemas.master import (
     SupplierCreate,
@@ -19,6 +20,7 @@ from app.schemas.master import (
     SupplierResponse,
     SupplierUpdate,
 )
+from app.schemas.purchase import SupplierPurchaseSummary
 from app.services.audit_service import model_to_audit_dict, record_audit_event
 
 router = APIRouter()
@@ -189,3 +191,64 @@ def deactivate_supplier(
     db.commit()
     db.refresh(supplier)
     return SupplierResponse.model_validate(supplier)
+
+
+# ---------------------------------------------------------------------------
+# Supplier Purchase History: GET /api/suppliers/{id}/purchases
+# ---------------------------------------------------------------------------
+@router.get("/{id}/purchases", response_model=SupplierPurchaseSummary, status_code=status.HTTP_200_OK)
+def get_supplier_purchases(
+    id: uuid.UUID,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_read_users),
+) -> SupplierPurchaseSummary:
+    """Get purchase history and payable summary for a supplier.
+    Accessible by PRODUCTION, ADMIN, AUDITOR, OWNER (403 for SALESMAN).
+    """
+    supplier = db.get(Supplier, id)
+    if supplier is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Supplier not found")
+
+    # Import lazily to avoid circular imports
+    from app.api.purchases import _hydrate_purchase
+
+    stmt = select(Purchase).where(Purchase.supplier_id == id)
+    if start_date:
+        stmt = stmt.where(Purchase.purchase_date >= start_date)
+    if end_date:
+        stmt = stmt.where(Purchase.purchase_date <= end_date)
+
+    # Total count and grand total across all (unfiltered-by-page) results
+    all_stmt = stmt
+    total = db.scalar(select(func.count()).select_from(all_stmt.subquery())) or 0
+    total_grand_total = db.scalar(
+        select(func.coalesce(func.sum(Purchase.total_amount), 0)).where(
+            Purchase.supplier_id == id
+        )
+    ) or 0
+
+    from decimal import Decimal
+    total_grand_total = Decimal(str(total_grand_total))
+
+    offset = (page - 1) * page_size
+    purchases = db.scalars(
+        stmt.order_by(Purchase.purchase_date.desc(), Purchase.created_at.desc())
+        .offset(offset).limit(page_size)
+    ).all()
+
+    return SupplierPurchaseSummary(
+        supplier_id=supplier.id,
+        supplier_name=supplier.name,
+        supplier_state_code=supplier.state_code,
+        total_purchases=total,
+        total_grand_total=total_grand_total,
+        purchases=[_hydrate_purchase(db, p) for p in purchases],
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=math.ceil(total / page_size) if total > 0 else 0,
+    )
