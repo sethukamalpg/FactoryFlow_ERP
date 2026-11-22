@@ -35,3 +35,8 @@ api_router.include_router(inventory_router, prefix="/inventory", tags=["Inventor
 from app.api.purchases import router as purchases_router
 api_router.include_router(purchases_router, prefix="/purchases", tags=["Purchases"])
 
+# Production Runs & Costing Engine (Phase 8)
+from app.api.production_runs import router as production_runs_router
+api_router.include_router(production_runs_router, prefix="/production-runs", tags=["Production Runs"])
+
+
