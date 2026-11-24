@@ -21,7 +21,6 @@ Core Principles:
    - unit_cost_base = round_6dp(total_batch_cost / good_output_packets) (NUMERIC(18,6))
    - cost_per_packet = round_2dp(total_batch_cost / good_output_packets) (NUMERIC(14,2))
    - Inward movement into stock_ledger and fifo_cost_layers.
-6. Cost Patching (Section 5 Step 8):
    - Atomically updates labour and overhead, recomputes 6-decimal unit_cost_base,
      updates the batch's PROD_OUTPUT layer in fifo_cost_layers, and logs audit snapshot.
 """

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import uuid
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, field_validator
 
 
 class LoginRequest(BaseModel):
@@ -26,3 +26,23 @@ class UserMeResponse(BaseModel):
     is_active: bool
 
     model_config = {"from_attributes": True}
+
+
+class UserCreate(BaseModel):
+    username: str
+    email: str
+    password: str
+    full_name: str
+    role: str
+
+
+class UserResponse(BaseModel):
+    id: uuid.UUID
+    username: str
+    email: str
+    full_name: str
+    role: str
+    is_active: bool
+
+    model_config = {"from_attributes": True}
+

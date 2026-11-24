@@ -1,15 +1,5 @@
 #!/usr/bin/env python
-"""
-Idempotent demo user seeder for FactoryFlow ERP.
-
-Inserts 5 role-specific users using Argon2id hashes.
-Safe to run multiple times (upsert on username conflict).
-Requires ENVIRONMENT != 'production' (guard against accidental prod seeding).
-
-Usage:
-    cd e:\\FactoryFlow
-    python scripts/seed_demo_users.py
-"""
+"""Idempotent operator account seeder for FactoryFlow ERP."""
 from __future__ import annotations
 
 import os
@@ -28,10 +18,8 @@ load_dotenv(root / "backend" / ".env")
 load_dotenv(root / ".env", override=False)
 
 from app.core.config import settings  # noqa: E402
-
-if settings.ENVIRONMENT.lower() == "production":
-    print("ERROR: Seeder must not run in production. Set ENVIRONMENT=development.")
-    sys.exit(1)
+from app.db.base import Base  # noqa: E402
+from app.models.users import User, UserRole  # noqa: E402
 
 import uuid  # noqa: E402
 
@@ -39,38 +27,39 @@ from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 from app.core.security import hash_password  # noqa: E402
+from app.models.master import Item  # noqa: E402
 
-DEMO_PASSWORD = "Demo@1234"
+SEED_PASSWORD = "FactoryFlow@123"
 
 DEMO_USERS = [
     {
         "username": "salesman",
         "email": "salesman@factoryflow.in",
-        "full_name": "Demo Salesman",
+        "full_name": "Field Salesman",
         "role": "SALESMAN",
     },
     {
         "username": "admin",
         "email": "admin@factoryflow.in",
-        "full_name": "Demo Admin",
+        "full_name": "Factory Administrator",
         "role": "ADMIN",
     },
     {
         "username": "production",
         "email": "production@factoryflow.in",
-        "full_name": "Demo Production Manager",
+        "full_name": "Production Supervisor",
         "role": "PRODUCTION",
     },
     {
         "username": "auditor",
         "email": "auditor@factoryflow.in",
-        "full_name": "Demo Auditor",
+        "full_name": "Accountant / Auditor",
         "role": "AUDITOR",
     },
     {
         "username": "owner",
         "email": "owner@factoryflow.in",
-        "full_name": "Demo Owner",
+        "full_name": "Factory Owner",
         "role": "OWNER",
     },
 ]
@@ -78,42 +67,41 @@ DEMO_USERS = [
 
 def seed() -> None:
     engine = create_engine(settings.DATABASE_URL, echo=False)
+    Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine)
 
-    hashed_pw = hash_password(DEMO_PASSWORD)
+    hashed_pw = hash_password(SEED_PASSWORD)
 
     with Session() as db:
         for u in DEMO_USERS:
-            uid = uuid.uuid4()
-            # Use CAST() to avoid :: cast conflicting with psycopg2 %(param)s syntax
-            db.execute(
-                text("""
-                    INSERT INTO users (id, username, email, hashed_password, full_name, role, is_active)
-                    VALUES (
-                        :id, :username, :email, :hashed_password, :full_name,
-                        CAST(:role AS user_role_enum), TRUE
-                    )
-                    ON CONFLICT (username) DO UPDATE
-                        SET email           = EXCLUDED.email,
-                            hashed_password = EXCLUDED.hashed_password,
-                            full_name       = EXCLUDED.full_name,
-                            role            = EXCLUDED.role,
-                            is_active       = TRUE,
-                            updated_at      = now()
-                """),
-                {
-                    "id": str(uid),
-                    "username": u["username"],
-                    "email": u["email"],
-                    "hashed_password": hashed_pw,
-                    "full_name": u["full_name"],
-                    "role": u["role"],
-                },
-            )
-            print(f"  ✓ Upserted  {u['role']:<12}  {u['email']}")
+            from sqlalchemy import or_
+            user = db.query(User).filter(or_(User.username == u["username"], User.email == u["email"])).first()
+            if user:
+                user.username = u["username"]
+                user.email = u["email"]
+                user.hashed_password = hashed_pw
+                user.full_name = u["full_name"]
+                user.role = UserRole(u["role"])
+                user.is_active = True
+            else:
+                db.add(User(
+                    id=uuid.uuid4(),
+                    username=u["username"],
+                    email=u["email"],
+                    hashed_password=hashed_pw,
+                    full_name=u["full_name"],
+                    role=UserRole(u["role"]),
+                    is_active=True,
+                ))
+            print(f"  Upserted  {u['role']:<12}  {u['email']}")
 
         db.commit()
-        print(f"\nSeeded {len(DEMO_USERS)} demo users with password: {DEMO_PASSWORD}")
+        if db.query(Item).count() == 0:
+            from app.api.benchmark import reset_section5
+            reset_section5(db)
+            print("Seeded benchmark master data and opening stock.")
+        print(f"\nSeeded {len(DEMO_USERS)} operator accounts.")
+        print("Initial password for the deployment: FactoryFlow@123")
 
 
 if __name__ == "__main__":

@@ -79,6 +79,23 @@ def get_customer_receivables_route(
     return get_customer_receivables(db, customer_id=id)
 
 
+# ---------------------------------------------------------------------------
+# Customer Receivables Summary (Phase 10)
+# ---------------------------------------------------------------------------
+from app.schemas.sales import CustomerReceivablesSummary
+from app.services.sales_service import get_customer_receivables
+
+
+@router.get("/{id}/receivables", response_model=CustomerReceivablesSummary, status_code=status.HTTP_200_OK)
+def get_customer_receivables_route(
+    id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_read_users),
+) -> CustomerReceivablesSummary:
+    """Retrieve full receivables ledger and invoice aging for a customer."""
+    return get_customer_receivables(db, customer_id=id)
+
+
 
 @router.get("", response_model=CustomerListResponse, status_code=status.HTTP_200_OK)
 def list_customers(
@@ -136,6 +153,23 @@ def get_customer(
     if current_user.role == UserRole.SALESMAN and not customer.is_active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found")
     return CustomerResponse.model_validate(customer)
+
+
+# ---------------------------------------------------------------------------
+# Customer Receivables Summary (Phase 10)
+# ---------------------------------------------------------------------------
+from app.schemas.sales import CustomerReceivablesSummary
+from app.services.sales_service import get_customer_receivables
+
+
+@router.get("/{id}/receivables", response_model=CustomerReceivablesSummary, status_code=status.HTTP_200_OK)
+def get_customer_receivables_route(
+    id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_read_users),
+) -> CustomerReceivablesSummary:
+    """Retrieve full receivables ledger and invoice aging for a customer."""
+    return get_customer_receivables(db, customer_id=id)
 
 
 @router.put("/{id}", response_model=CustomerResponse, status_code=status.HTTP_200_OK)
@@ -202,7 +236,6 @@ def get_customer_receivables_route(
 ) -> CustomerReceivablesSummary:
     """Retrieve full receivables ledger and invoice aging for a customer."""
     return get_customer_receivables(db, customer_id=id)
-
 
 
 @router.patch("/{id}/deactivate", response_model=CustomerResponse, status_code=status.HTTP_200_OK)

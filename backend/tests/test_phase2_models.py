@@ -31,6 +31,10 @@ def _load_db_url() -> str:
 
 
 DATABASE_URL = _load_db_url()
+pytestmark = pytest.mark.skipif(
+    not DATABASE_URL.startswith("postgresql"),
+    reason="PostgreSQL 16 is required for schema and trigger validation; set TEST_DATABASE_URL to run these tests.",
+)
 # Supabase Session Pooler uses public schema; pass schema= explicitly to inspector
 DB_SCHEMA = "public"
 

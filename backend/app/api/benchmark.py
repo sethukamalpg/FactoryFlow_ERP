@@ -5,7 +5,7 @@ from datetime import date
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import text
+from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -31,17 +31,25 @@ DEMO_ROLES = [UserRole.SALESMAN, UserRole.ADMIN, UserRole.PRODUCTION, UserRole.A
 
 def _ensure_demo_user(db: Session, role: UserRole) -> User:
     r_name = role.value.lower()
-    user = db.query(User).filter(User.role == role).first()
+    user = db.query(User).filter(
+        or_(User.role == role, User.username == r_name, User.email == f"{r_name}@factoryflow.in")
+    ).first()
     if not user:
         user = User(
             username=r_name,
             email=f"{r_name}@factoryflow.in",
-            hashed_password=hash_password("DemoPassword123!"),
-            full_name=f"Demo {role.value.capitalize()}",
+            hashed_password=hash_password("FactoryFlow@123"),
+            full_name=f"{role.value.capitalize()} Operator",
             role=role,
             is_active=True,
         )
         db.add(user)
+        db.commit()
+        db.refresh(user)
+    else:
+        user.role = role
+        user.is_active = True
+        user.hashed_password = hash_password("FactoryFlow@123")
         db.commit()
         db.refresh(user)
     return user
@@ -56,21 +64,35 @@ def switch_role(role: str, db: Session = Depends(get_db)):
     except ValueError:
         raise HTTPException(status_code=400, detail=f"Valid roles: {[r.value for r in DEMO_ROLES]}")
     u = _ensure_demo_user(db, user_role)
-    token = create_access_token(str(u.id), email=u.email, role=u.role.value, extra={"username": u.username})
-    return {"access_token": token, "token_type": "bearer", "user": {"id": str(u.id), "username": u.username, "role": u.role.value}}
+    role_str = u.role.value if hasattr(u.role, "value") else str(u.role)
+    token = create_access_token(str(u.id), email=u.email, role=role_str, extra={"username": u.username})
+    return {"access_token": token, "token_type": "bearer", "user": {"id": str(u.id), "username": u.username, "role": role_str}}
 
 
 @benchmark_router.post("/reset-section5", status_code=status.HTTP_200_OK)
 def reset_section5(db: Session = Depends(get_db)):
     admin = _ensure_demo_user(db, UserRole.ADMIN)
-    db.execute(text("""
-        TRUNCATE TABLE audit_logs, stock_ledger, fifo_cost_layers, fifo_layer_consumptions,
-        batch_dispatch_allocations, dispatch_lines, dispatches, payments, credit_notes,
-        invoice_lines, invoices, sales_order_lines, sales_orders, production_variances,
-        production_consumptions, production_runs, purchase_lines, purchases, idempotency_keys
-        RESTART IDENTITY CASCADE;
-    """))
-    db.commit()
+    if db.bind and db.bind.dialect.name == "sqlite":
+        tables = [
+            "audit_logs", "stock_ledger", "fifo_cost_layers", "fifo_layer_consumptions",
+            "batch_dispatch_allocations", "dispatch_lines", "dispatches", "payments", "credit_notes",
+            "invoice_lines", "invoices", "sales_order_lines", "sales_orders", "production_variances",
+            "production_consumptions", "production_runs", "purchase_lines", "purchases", "idempotency_keys"
+        ]
+        db.execute(text("PRAGMA foreign_keys = OFF;"))
+        for t in tables:
+            db.execute(text(f"DELETE FROM {t};"))
+        db.execute(text("PRAGMA foreign_keys = ON;"))
+        db.commit()
+    else:
+        db.execute(text("""
+            TRUNCATE TABLE audit_logs, stock_ledger, fifo_cost_layers, fifo_layer_consumptions,
+            batch_dispatch_allocations, dispatch_lines, dispatches, payments, credit_notes,
+            invoice_lines, invoices, sales_order_lines, sales_orders, production_variances,
+            production_consumptions, production_runs, purchase_lines, purchases, idempotency_keys
+            RESTART IDENTITY CASCADE;
+        """))
+        db.commit()
 
     # Master: Supplier & Customers
     sup = db.query(Supplier).filter(Supplier.name == "TN Agro Mills").first() or Supplier(name="TN Agro Mills", state_code="TN", is_active=True)
@@ -141,6 +163,7 @@ def run_benchmark(db: Session = Depends(get_db)):
     dist_b = db.query(Customer).filter(Customer.name == "Distributor B").first()
     flour = db.query(Item).filter(Item.sku == "RM-FLOUR").first()
     oil = db.query(Item).filter(Item.sku == "RM-OIL").first()
+    spice = db.query(Item).filter(Item.sku == "RM-SPICE").first()
     pouches = db.query(Item).filter(Item.sku == "PKG-POUCH-200").first()
     cartons = db.query(Item).filter(Item.sku == "PKG-CARTON").first()
     fg = db.query(Item).filter(Item.sku == "FG-MURUKKU-200").first()
@@ -150,10 +173,14 @@ def run_benchmark(db: Session = Depends(get_db)):
     create_purchase(db, purchase_in=PurchaseCreate(supplier_id=sup.id, purchase_date=date.today(), lines=[PurchaseLineCreate(item_id=flour.id, qty_display=Decimal("60"), rate_per_display_unit=Decimal("45.00"))]), current_user=admin)
     db.commit()
 
-    # Step 3: Production Run 1 batch (200 pkts planned; actuals: 40kg flour, 10.5L oil, 188 good pkts, 6 damaged, 9 cartons)
+    # Step 3: Production Run 1 batch (200 pkts planned; actuals: 40kg flour, 10.5L oil, 1.2kg spice, 188 good pkts, 6 damaged, 9 cartons)
     p_run = create_production_run(db, payload=ProductionRunCreate(
         product_variant_id=var200.id, planned_packets=200, good_output_packets=188, damaged_pouches=6, cartons_used=9,
-        actual_raw_materials=[ActualRawMaterialInput(item_id=flour.id, actual_qty_display=Decimal("40")), ActualRawMaterialInput(item_id=oil.id, actual_qty_display=Decimal("10.5"))],
+        actual_raw_materials=[
+            ActualRawMaterialInput(item_id=flour.id, actual_qty_display=Decimal("40")),
+            ActualRawMaterialInput(item_id=oil.id, actual_qty_display=Decimal("10.5")),
+            ActualRawMaterialInput(item_id=spice.id, actual_qty_display=Decimal("1.2")),
+        ],
         labour_cost=Decimal("1200.00"), overhead_cost=Decimal("600.00")
     ), current_user=prod)
     db.commit()

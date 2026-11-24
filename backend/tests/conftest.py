@@ -4,6 +4,8 @@ Supports PostgreSQL (Supabase / local Docker) with per-test transaction rollback
 via SQLAlchemy 2.0 join_transaction_mode="create_savepoint", and SQLite fallback.
 """
 import os
+import tempfile
+from pathlib import Path
 os.environ["TESTING"] = "1"
 import pytest
 from sqlalchemy import create_engine
@@ -12,17 +14,12 @@ from fastapi.testclient import TestClient
 
 
 def _get_database_url() -> str:
-    url = os.environ.get("DATABASE_URL")
+    """Use an explicitly configured test database, never the app database."""
+    url = os.environ.get("TEST_DATABASE_URL")
     if url:
         return url
-    for p in [".env", "../.env", "backend/.env"]:
-        if os.path.exists(p):
-            with open(p, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if line.startswith("DATABASE_URL=") and not line.startswith("#"):
-                        return line.split("=", 1)[1].strip()
-    return "sqlite:///./test_factoryflow.db"
+    test_db = Path(tempfile.gettempdir()) / f"factoryflow_test_{os.getpid()}.db"
+    return f"sqlite:///{test_db.as_posix()}"
 
 
 DATABASE_URL = _get_database_url()
@@ -72,10 +69,33 @@ def setup_test_database():
     """Only create/drop tables if using SQLite fallback; never against live PostgreSQL."""
     if not IS_POSTGRES:
         Base.metadata.create_all(bind=engine)
+        from app.core.security import hash_password
+        from app.models.users import User, UserRole
+        import uuid
+        with TestingSessionLocal() as seed_db:
+            users = [
+                ("3a389377-331c-4cfc-be33-c4b71fa58970", "salesman", "SALESMAN"),
+                ("b6d19962-0eb6-42c1-b509-3b0c3546c582", "admin", "ADMIN"),
+                ("8d167fa4-b33a-44eb-be43-5bb7ebc4a72a", "production", "PRODUCTION"),
+                ("f53cb3cf-0b5f-415f-8e3e-8299d7e144b1", "auditor", "AUDITOR"),
+                ("a8a3a1f5-bcb7-477f-b804-e8c5867a3178", "owner", "OWNER"),
+            ]
+            for uid, username, role in users:
+                if not seed_db.get(User, uuid.UUID(uid)):
+                    seed_db.add(User(
+                        id=uuid.UUID(uid),
+                        username=username,
+                        email=f"{username}@factoryflow.in",
+                        hashed_password=hash_password("FactoryFlow@123"),
+                        full_name=f"{role.title()} Operator",
+                        role=UserRole(role),
+                        is_active=True,
+                    ))
+            seed_db.commit()
         yield
         Base.metadata.drop_all(bind=engine)
         engine.dispose()
-        db_path = "./test_factoryflow.db"
+        db_path = DATABASE_URL.removeprefix("sqlite:///")
         if os.path.exists(db_path):
             try:
                 os.remove(db_path)

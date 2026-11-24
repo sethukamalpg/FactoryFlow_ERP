@@ -1,82 +1,95 @@
 # FactoryFlow ERP
 
-**Production-Grade Order-to-Audit ERP for South Indian Snack Manufacturing**
+FactoryFlow is a role-based order-to-audit ERP for a small packaged-snack manufacturer. It connects field sales, customer verification, GST invoices, dispatch, payments, purchasing, BOM-based production, ledger stock, costing and audit reports.
 
-> NIT Tiruchirappalli — Centre for Digital Infrastructure (CDI) Winter Internship Technical Evaluation
+## Stack
 
-## Tech Stack
+- React, TypeScript and Vite frontend
+- FastAPI, SQLAlchemy and Pydantic backend
+- PostgreSQL for production; SQLite is supported for local evaluation
+- Docker Compose for local infrastructure
+- Argon2 password hashing and JWT authentication
+- ReportLab and OpenPyXL for PDF/XLSX exports
 
-| Layer | Technology |
-|-------|-----------|
-| Backend | Python 3.11+, FastAPI, SQLAlchemy 2.0, Pydantic v2, Alembic |
-| Auth | Argon2 (password hashing) + JWT (bearer tokens) |
-| Database | PostgreSQL 16 (Docker local / Supabase Session Pooler prod) |
-| Frontend | React + TypeScript + Vite, Tailwind CSS + shadcn/ui |
-| Reports | ReportLab (PDF), OpenPyXL (Excel) |
-| CI/CD | GitHub Actions → Vercel (FE) + Render (BE) + Supabase (DB) |
+React provides a responsive PWA-ready interface. FastAPI provides typed APIs and transactional business rules. SQLAlchemy uses an append-only stock ledger instead of manually overwritten stock balances.
 
-## Quick Start (Local Development)
+## Run locally
 
-### Prerequisites
-- Python 3.11+
-- Node.js 20+
-- Docker & Docker Compose (for PostgreSQL)
-
-### 1. Start PostgreSQL
-```bash
+```powershell
 docker compose up -d postgres
-```
 
-### 2. Backend
-```bash
 cd backend
-cp ../.env.example .env
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 alembic upgrade head
-uvicorn app.main:app --reload --port 8000
-```
+python -m uvicorn app.main:app --reload --port 8000
 
-### 3. Frontend
-```bash
-cd frontend
+cd ..\frontend
 npm install
 npm run dev
 ```
 
-### 4. Verify
-- API Docs: http://localhost:8000/docs
-- Health Check: http://localhost:8000/api/health
-- Frontend: http://localhost:5173
+Open `http://localhost:5173`. API documentation is at `http://localhost:8000/docs`.
 
-## Project Structure
+## Initial operator accounts
 
-```
-FactoryFlow/
-├── backend/           # FastAPI + SQLAlchemy + Alembic
-│   ├── app/
-│   │   ├── api/       # Route handlers
-│   │   ├── core/      # Config, DB, security
-│   │   ├── db/        # Base model
-│   │   ├── models/    # SQLAlchemy ORM models
-│   │   ├── schemas/   # Pydantic request/response schemas
-│   │   ├── services/  # Business logic (ledger, FIFO, BOM, GST)
-│   │   └── repositories/  # Data access layer
-│   ├── tests/         # Pytest suite
-│   └── alembic/       # Database migrations
-├── frontend/          # React + TypeScript + Vite
-├── docs/              # Architecture documents
-├── scripts/           # Utility scripts
-└── .github/workflows/ # CI pipeline
+Run the operator/master-data seeder:
+
+```powershell
+python scripts\seed_demo_users.py
 ```
 
-## Architectural Rules
+The seeder creates these role accounts:
 
-1. **ZERO FLOATS** — `Decimal(ROUND_HALF_UP)` + `NUMERIC(14,2/4)` everywhere
-2. **LEDGER-ONLY STOCK** — Append-only `stock_ledger`, no mutable `current_stock`
-3. **TRUE FIFO + FEFO** — Separate cost layers with `SELECT FOR UPDATE` locking
-4. **FIVE ROLES (RBAC)** — SALESMAN, ADMIN, PRODUCTION, AUDITOR (read-only), OWNER
-5. **DB-LEVEL IMMUTABILITY** — PostgreSQL triggers on `stock_ledger` and `audit_logs`
+| Username | Role |
+|---|---|
+| salesman | Salesman |
+| admin | Factory admin |
+| production | Production supervisor |
+| auditor | Accountant/auditor |
+| owner | Owner |
 
-## License
+All seeded accounts use `FactoryFlow@123`. Change it after deployment. This is an initial administrator-created account setup, not an anonymous role switch or demo login.
 
-Private — NIT Trichy CDI Evaluation
+## Main workflows
+
+- Salesman: select a customer and variant, enter quantity, submit an order, track status and customer sales.
+- Admin: review availability, approve or reject orders, generate invoices, enter dispatch details, record payments and issue credit notes.
+- Production: record purchases, production runs, actual output and wastage.
+- Auditor: view read-only statutory registers and export CSV, XLSX or PDF reports.
+- Owner: view order, stock, receivable and variance KPIs.
+
+## Stock and costing
+
+Stock is never stored as an editable current balance. Balances are derived from `stock_ledger` entries linked to source transactions. Purchases create FIFO cost layers. Production consumes raw materials and packaging according to actual quantities and adds good finished output. Dispatch consumes stock using FEPO/FEFO-compatible batch allocation where available. The valuation method is FIFO.
+
+Labour and overhead are allocated to the run and divided by good output packets, giving the finished-good unit cost:
+
+`cost per packet = (raw material and packaging FIFO cost + labour + overhead) / good packets`
+
+## GST assumptions
+
+- Tamil Nadu transactions use 2.5% CGST + 2.5% SGST.
+- Other states use 5% IGST.
+- Invoice numbers are sequential and financial-year aware.
+- Posted invoices are immutable and cancelled by credit note.
+
+## Benchmark scenario
+
+The seeded scenario contains the flour, oil, spice, pouch, carton and Murukku master data described in the problem statement. One batch can be recorded with 40 kg flour, 10.5 litres oil, 1.2 kg spice, 188 good packets, 6 damaged pouches and 9 cartons.
+
+## Reports
+
+- Sales register
+- GST summary
+- Purchase register
+- Stock ledger
+- Production variances
+- Customer receivables with ageing
+
+Reports support JSON preview and CSV/XLSX/PDF download, with date-range parameters where applicable.
+
+## Known deployment notes
+
+- Configure `DATABASE_URL`, `SECRET_KEY` and `CORS_ORIGINS` before production.
+- Use HTTPS and rotate the initial seeded passwords.
+- Offline sales require browser reconnection and preserve the idempotent local outbox.

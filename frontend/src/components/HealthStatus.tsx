@@ -102,7 +102,7 @@ export default function HealthStatus() {
 
         {/* Footer */}
         <div className="px-6 py-3 border-t border-(--color-erp-border) flex items-center justify-between text-xs text-(--color-erp-muted)">
-          <span>NIT Trichy CDI • Winter Internship 2026</span>
+          <span>FactoryFlow ERP</span>
           <span className="tabular-nums">
             {lastChecked ? `Last checked: ${lastChecked.toLocaleTimeString()}` : 'Polling…'}
           </span>

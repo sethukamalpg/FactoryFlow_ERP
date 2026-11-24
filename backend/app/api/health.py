@@ -13,7 +13,7 @@ router = APIRouter(tags=["Health"])
 @router.get("/health", response_model=HealthResponse, summary="Database heartbeat & system health check")
 def health_check(db: Session = Depends(get_db)):
     """
-    Heartbeat endpoint for the evaluator God-Mode toolbar and Render/Vercel health probes.
+    Database heartbeat endpoint for deployment health probes.
     Executes 'SELECT 1' against PostgreSQL/connected database to measure round-trip latency.
     """
     start_time = time.perf_counter()

@@ -1,6 +1,6 @@
 from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field
+from pydantic import Field, field_validator
 
 
 class Settings(BaseSettings):
@@ -8,6 +8,18 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     ENVIRONMENT: str = Field(default="development", description="development | staging | production")
     DEBUG: bool = True
+
+    @field_validator("DEBUG", mode="before")
+    @classmethod
+    def normalize_debug_value(cls, value: object) -> object:
+        """Accept common deployment labels while retaining strict boolean settings."""
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized in {"development", "dev", "debug"}:
+                return True
+            if normalized in {"production", "prod", "release", "staging"}:
+                return False
+        return value
 
     # Database Configuration (PostgreSQL 16 / Supabase Session Pooler / local fallback)
     DATABASE_URL: str = Field(
@@ -49,7 +61,7 @@ class Settings(BaseSettings):
     BOM_VARIANCE_TOLERANCE_PCT: float = 3.00
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", "backend/.env", "../.env"),
         env_file_encoding="utf-8",
         extra="ignore"
     )

@@ -1039,7 +1039,7 @@ def generate_invoice_pdf(db: Session, invoice_id: uuid.UUID) -> io.BytesIO:
     )
 
     story.append(Paragraph("TAX INVOICE", title_style))
-    story.append(Paragraph("FactoryFlow Foods Private Limited &bull; NIT Tiruchirappalli CDI &bull; Tamil Nadu (State Code: 33)", subtitle_style))
+    story.append(Paragraph("FactoryFlow Snacks Private Limited &bull; Tamil Nadu (State Code: 33)", subtitle_style))
     story.append(Paragraph("GSTIN: 33AAAAA0000A1Z5", subtitle_style))
     story.append(Spacer(1, 14))
 

@@ -33,15 +33,8 @@ else:
         salt_len=16,
     )
 
-_HASH_CACHE: dict[str, str] = {}
-
-
 def hash_password(plain: str) -> str:
     """Return an Argon2id hash of *plain*."""
-    if os.environ.get("TESTING") == "1":
-        if plain not in _HASH_CACHE:
-            _HASH_CACHE[plain] = _ph.hash(plain)
-        return _HASH_CACHE[plain]
     return _ph.hash(plain)
 
 

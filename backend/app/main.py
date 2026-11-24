@@ -16,6 +16,11 @@ logger = logging.getLogger("factoryflow.main")
 async def lifespan(app: FastAPI):
     logger.info(f"Starting {settings.APP_NAME} v{settings.APP_VERSION} ({settings.ENVIRONMENT})")
     logger.info(f"Target Factory: {settings.COMPANY_NAME} | State: {settings.COMPANY_STATE_CODE}")
+    if settings.ENVIRONMENT.lower() != "production":
+        from app.db.base import Base
+        from app.core.database import engine
+        import app.models  # noqa: F401
+        Base.metadata.create_all(bind=engine)
     yield
     logger.info(f"Shutting down {settings.APP_NAME}")
 
@@ -23,7 +28,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
-    description="Production-Grade Order-to-Audit ERP for South Indian Snack Manufacturer (NIT Trichy CDI Evaluation)",
+    description="Order-to-audit ERP for packaged snack manufacturing.",
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc"
@@ -42,6 +47,7 @@ app.add_middleware(
 app.include_router(api_router, prefix="/api")
 
 
+
 @app.get("/", tags=["Root"])
 def root_redirect():
     return {
@@ -50,3 +56,14 @@ def root_redirect():
         "docs": "/docs",
         "health": "/api/health"
     }
+
+
+from app.api.health import health_check
+from app.core.database import get_db
+from fastapi import Depends
+from sqlalchemy.orm import Session
+
+@app.get("/health", tags=["Health"], include_in_schema=False)
+def root_health(db: Session = Depends(get_db)):
+    return health_check(db)
+

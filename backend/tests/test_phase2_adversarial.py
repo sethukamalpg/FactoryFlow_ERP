@@ -29,7 +29,10 @@ def _load_db_url() -> str:
 
 
 DATABASE_URL = _load_db_url()
-assert DATABASE_URL.startswith("postgresql"), "Adversarial tests must run strictly against PostgreSQL 16!"
+pytestmark = pytest.mark.skipif(
+    not DATABASE_URL.startswith("postgresql"),
+    reason="PostgreSQL 16 is required for trigger and row-locking tests; set TEST_DATABASE_URL to run them.",
+)
 
 
 @pytest.fixture(scope="session")

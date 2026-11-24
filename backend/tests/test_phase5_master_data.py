@@ -22,7 +22,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.models.audit import AuditLog
@@ -325,8 +325,7 @@ def test_versioned_bom_activation_preserves_history(client: TestClient, db_sessi
 
     # 3. Verify Version 1 is preserved in DB as inactive
     versions_in_db = db_session.scalars(
-        text("SELECT version_number, is_active FROM bom_versions WHERE bom_id = :bid ORDER BY version_number"),
-        {"bid": bom_id},
+        select(BomVersion).where(BomVersion.bom_id == uuid.UUID(bom_id)).order_by(BomVersion.version_number)
     ).all()
     # Should have version 1 (inactive) and version 2 (active)
     assert len(versions_in_db) == 2

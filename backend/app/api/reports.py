@@ -1,4 +1,4 @@
-"""Auditor Reports (6 NIT Trichy reports) + Owner Dashboard KPIs."""
+"""Auditor reports and owner dashboard KPIs."""
 from __future__ import annotations
 
 import csv
@@ -75,12 +75,19 @@ def _export_response(rows: list[dict], report_type: str, export: str):
 def get_report(
     report_type: str,
     export: str = Query(default="json", pattern="^(json|csv|xlsx|pdf)$"),
+    start_date: date | None = None,
+    end_date: date | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(_auditor_roles),
 ):
     rows: list[dict] = []
     if report_type == "sales-register":
-        for inv in db.scalars(select(Invoice).order_by(Invoice.invoice_date.desc())).all():
+        sales_stmt = select(Invoice)
+        if start_date:
+            sales_stmt = sales_stmt.where(Invoice.invoice_date >= start_date)
+        if end_date:
+            sales_stmt = sales_stmt.where(Invoice.invoice_date <= end_date)
+        for inv in db.scalars(sales_stmt.order_by(Invoice.invoice_date.desc())).all():
             paid = sum((p.amount for p in inv.payments), Decimal("0.00"))
             cn = sum((c.total_credit_amount for c in inv.credit_notes), Decimal("0.00"))
             rows.append({
@@ -97,7 +104,12 @@ def get_report(
                 "status": inv.status.value,
             })
     elif report_type == "gst-summary":
-        for inv in db.scalars(select(Invoice)).all():
+        gst_stmt = select(Invoice)
+        if start_date:
+            gst_stmt = gst_stmt.where(Invoice.invoice_date >= start_date)
+        if end_date:
+            gst_stmt = gst_stmt.where(Invoice.invoice_date <= end_date)
+        for inv in db.scalars(gst_stmt).all():
             for l in inv.lines:
                 rows.append({
                     "invoice": inv.invoice_number,
@@ -110,7 +122,12 @@ def get_report(
                     "gst_rate": float(l.gst_rate),
                 })
     elif report_type == "purchase-register":
-        for p in db.scalars(select(Purchase).order_by(Purchase.purchase_date.desc())).all():
+        purchase_stmt = select(Purchase)
+        if start_date:
+            purchase_stmt = purchase_stmt.where(Purchase.purchase_date >= start_date)
+        if end_date:
+            purchase_stmt = purchase_stmt.where(Purchase.purchase_date <= end_date)
+        for p in db.scalars(purchase_stmt.order_by(Purchase.purchase_date.desc())).all():
             for pl in p.lines:
                 rows.append({
                     "date": str(p.purchase_date),
@@ -123,7 +140,12 @@ def get_report(
                     "batch": pl.batch_code or "",
                 })
     elif report_type == "stock-ledger":
-        for sl in db.scalars(select(StockLedger).order_by(StockLedger.created_at.desc()).limit(500)).all():
+        ledger_stmt = select(StockLedger)
+        if start_date:
+            ledger_stmt = ledger_stmt.where(StockLedger.created_at >= datetime.combine(start_date, datetime.min.time()))
+        if end_date:
+            ledger_stmt = ledger_stmt.where(StockLedger.created_at <= datetime.combine(end_date, datetime.max.time()))
+        for sl in db.scalars(ledger_stmt.order_by(StockLedger.created_at.desc()).limit(500)).all():
             rows.append({
                 "date": str(sl.created_at.date()),
                 "sku": sl.item.sku if sl.item else "",
@@ -134,7 +156,12 @@ def get_report(
                 "ref_type": sl.ref_type or "",
             })
     elif report_type == "production-variance":
-        for run in db.scalars(select(ProductionRun).order_by(ProductionRun.run_date.desc())).all():
+        production_stmt = select(ProductionRun)
+        if start_date:
+            production_stmt = production_stmt.where(ProductionRun.run_date >= start_date)
+        if end_date:
+            production_stmt = production_stmt.where(ProductionRun.run_date <= end_date)
+        for run in db.scalars(production_stmt.order_by(ProductionRun.run_date.desc())).all():
             for v in run.variances:
                 rows.append({
                     "batch": run.batch_code or "",
@@ -197,6 +224,24 @@ def get_owner_dashboard(
 
     latest_run = db.scalars(select(ProductionRun).order_by(ProductionRun.run_date.desc(), ProductionRun.created_at.desc())).first()
     
+    latest_batch_data = None
+    if latest_run:
+        pv = latest_run.product_variant
+        prod_name = pv.item.name if (pv and pv.item) else ""
+        cost_pkt = float(latest_run.cost_per_packet or 0.0)
+        sell_price = float(pv.selling_price) if (pv and pv.selling_price) else 0.0
+        margin_pct = round(((sell_price - cost_pkt) / sell_price * 100), 2) if sell_price > 0 else 0.0
+        latest_batch_data = {
+            "batch_code": latest_run.batch_code,
+            "product_name": prod_name,
+            "run_date": str(latest_run.run_date),
+            "cost_per_packet": cost_pkt,
+            "selling_price": sell_price,
+            "gross_margin_pct": margin_pct,
+            "good_output_packets": latest_run.good_output_packets,
+            "planned_packets": latest_run.planned_packets,
+        }
+
     invoices = db.scalars(select(Invoice)).all()
     tot_rec = sum((max(Decimal("0.00"), inv.grand_total - sum((c.total_credit_amount for c in inv.credit_notes), Decimal("0.00")) - sum((p.amount for p in inv.payments), Decimal("0.00")))) for inv in invoices)
 
@@ -208,5 +253,6 @@ def get_owner_dashboard(
         "flagged_variances": flagged_var,
         "stock_totals": stock_totals,
         "latest_batch_cost_per_pkt": float(latest_run.cost_per_packet) if latest_run else 0.0,
+        "latest_batch": latest_batch_data,
         "total_pending_receivables": float(tot_rec),
     }

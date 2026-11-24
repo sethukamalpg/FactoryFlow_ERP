@@ -13,6 +13,7 @@ PostgreSQL 16 Integration Tests:
 from __future__ import annotations
 
 import uuid
+import os
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -201,6 +202,10 @@ class TestAuditServiceSnapshots:
 # 2. DATABASE IMMUTABILITY TRIGGERS
 # ══════════════════════════════════════════════════════════════════════════════
 
+@pytest.mark.skipif(
+    not os.environ.get("DATABASE_URL", "").startswith("postgresql"),
+    reason="PostgreSQL triggers are required for database immutability checks.",
+)
 class TestDatabaseImmutabilityTriggers:
     def test_audit_logs_raw_sql_update_blocked(self, db_session: Session):
         """Direct raw SQL UPDATE on audit_logs must raise a PostgreSQL exception."""
