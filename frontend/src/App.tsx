@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import EvaluatorShell, { useShell } from "./components/EvaluatorShell";
 import SalesmanView from "./views/SalesmanView";
 import ProductionView from "./views/ProductionView";
@@ -49,6 +49,30 @@ function LoginScreen({ onAuth }: { onAuth: (role: string) => void }) {
   const [msg, setMsg] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const DEMO_PRESETS = [
+    { label: "Admin", username: "admin", role: "ADMIN", color: "bg-purple-50 text-purple-700 border-purple-200" },
+    { label: "Salesman", username: "salesman", role: "SALESMAN", color: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+    { label: "Production", username: "production", role: "PRODUCTION", color: "bg-amber-50 text-amber-700 border-amber-200" },
+    { label: "Auditor", username: "auditor", role: "AUDITOR", color: "bg-blue-50 text-blue-700 border-blue-200" },
+    { label: "Owner", username: "owner", role: "OWNER", color: "bg-indigo-50 text-indigo-700 border-indigo-200" },
+  ];
+
+  async function handleQuickLogin(user: string) {
+    setUsername(user);
+    setPassword("FactoryFlow@123");
+    setMsg("");
+    setLoading(true);
+    try {
+      const res = await login(user, "FactoryFlow@123");
+      localStorage.setItem("ff_token", res.access_token);
+      onAuth(res.role);
+    } catch (error: unknown) {
+      setMsg((error as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setMsg("");
@@ -72,11 +96,32 @@ function LoginScreen({ onAuth }: { onAuth: (role: string) => void }) {
   return (
     <div className="min-h-screen bg-slate-100 flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-xl shadow-slate-200/60">
-        <div className="mb-7 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white">FF</div>
+        <div className="mb-6 flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white shadow-md shadow-indigo-100">FF</div>
           <div>
             <h1 className="text-xl font-bold tracking-tight text-slate-900">FactoryFlow ERP</h1>
-            <p className="text-xs text-slate-500">Production and inventory workspace</p>
+            <p className="text-xs text-slate-500">Snack Manufacturing Enterprise System</p>
+          </div>
+        </div>
+
+        {/* 1-Click Evaluator Quick Login */}
+        <div className="mb-5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center justify-between">
+            <span>Evaluator 1-Click Login</span>
+            <span className="text-[10px] text-slate-400 font-mono">FactoryFlow@123</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {DEMO_PRESETS.map(p => (
+              <button
+                key={p.role}
+                type="button"
+                onClick={() => handleQuickLogin(p.username)}
+                disabled={loading}
+                className={`px-2 py-1.5 rounded-lg border text-xs font-semibold text-center transition hover:scale-105 active:scale-95 disabled:opacity-50 ${p.color}`}
+              >
+                {p.label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -88,8 +133,8 @@ function LoginScreen({ onAuth }: { onAuth: (role: string) => void }) {
               autoComplete="username"
               value={username}
               onChange={event => setUsername(event.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100"
-              placeholder="operator@factoryflow.in"
+              className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition"
+              placeholder="admin, salesman, or email"
             />
           </div>
           <div>
@@ -99,7 +144,7 @@ function LoginScreen({ onAuth }: { onAuth: (role: string) => void }) {
               autoComplete="current-password"
               value={password}
               onChange={event => setPassword(event.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100"
+              className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition"
               placeholder="Enter password"
             />
           </div>
@@ -107,7 +152,7 @@ function LoginScreen({ onAuth }: { onAuth: (role: string) => void }) {
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
+            className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-50 shadow-md shadow-indigo-100"
           >
             {loading ? "Signing in..." : "Sign in"}
           </button>
@@ -132,10 +177,23 @@ export default function App() {
     return "OWNER";
   });
 
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      setAuthed(false);
+    };
+    window.addEventListener("ff_auth_expired", handleAuthExpired);
+    return () => window.removeEventListener("ff_auth_expired", handleAuthExpired);
+  }, []);
+
   if (!authed) return <LoginScreen onAuth={role => { setInitRole(role); setAuthed(true); }} />;
 
   return (
-    <EvaluatorShell initialRole={initRole} onSignOut={() => { localStorage.removeItem("ff_token"); setAuthed(false); }}>
+    <EvaluatorShell
+      key={initRole}
+      initialRole={initRole}
+      onRoleChange={role => setInitRole(role)}
+      onSignOut={() => { localStorage.removeItem("ff_token"); setAuthed(false); }}
+    >
       <AppBody />
     </EvaluatorShell>
   );

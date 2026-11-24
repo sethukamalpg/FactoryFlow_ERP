@@ -18,6 +18,10 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     headers: headers(),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
+  if (r.status === 401) {
+    localStorage.removeItem("ff_token");
+    window.dispatchEvent(new CustomEvent("ff_auth_expired"));
+  }
   if (!r.ok) {
     const err = await r.json().catch(() => ({ detail: r.statusText }));
     throw Object.assign(new Error(err.detail ?? r.statusText), { status: r.status });
@@ -33,6 +37,9 @@ const patch = <T>(p: string, b?: unknown)   => req<T>("PATCH", p, b);
 // Auth
 export const login = (username: string, password: string) =>
   post<{ access_token: string; token_type: string; role: string; full_name: string }>("/auth/login", { username, password });
+
+export const switchRole = (role: string) =>
+  post<{ access_token: string; token_type: string; user: { id: string; username: string; role: string } }>(`/demo/switch-role/${role.toLowerCase()}`);
 
 export const logout = async () => {
   try {

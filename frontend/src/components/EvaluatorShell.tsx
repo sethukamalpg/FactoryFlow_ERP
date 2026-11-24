@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { type Lang } from "../lib/api";
+import { switchRole, type Lang } from "../lib/api";
 
 interface ShellCtx {
   lang: Lang;
@@ -28,18 +28,36 @@ const NAV_ITEMS = [
 export default function EvaluatorShell({
   children,
   initialRole = "OWNER",
+  onRoleChange,
   onSignOut,
 }: {
   children: React.ReactNode;
   initialRole?: string;
+  onRoleChange?: (newRole: string) => void;
   onSignOut?: () => void;
 }) {
   const [lang, setLang] = useState<Lang>("en");
   const [mobilePreview, setMobilePreview] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const role = (initialRole || "OWNER").toUpperCase();
   const activeLabel = NAV_ITEMS.find(item => item.role === role)?.label ?? role;
+
+  async function handleSwitchRole(targetRole: string) {
+    if (targetRole === role || switching) return;
+    setSwitching(true);
+    try {
+      const res = await switchRole(targetRole);
+      localStorage.setItem("ff_token", res.access_token);
+      onRoleChange?.(targetRole);
+    } catch {
+      // Fallback: notify parent directly
+      onRoleChange?.(targetRole);
+    } finally {
+      setSwitching(false);
+    }
+  }
 
   useEffect(() => {
     const update = () => setIsOffline(!navigator.onLine);
@@ -77,13 +95,23 @@ export default function EvaluatorShell({
             {NAV_ITEMS.map(item => {
               const active = role === item.role;
               return (
-                <div
+                <button
                   key={item.role}
-                  className={`flex items-center rounded-lg px-3 py-2.5 text-xs font-semibold ${active ? "bg-indigo-50 text-indigo-700" : "text-slate-400"}`}
+                  onClick={() => handleSwitchRole(item.role)}
+                  disabled={switching}
+                  className={`w-full flex items-center rounded-lg px-3 py-2.5 text-xs font-semibold text-left transition ${
+                    active
+                      ? "bg-indigo-50 text-indigo-700 shadow-xs"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
                 >
                   <span className="flex-1">{lang === "ta" ? item.tamilLabel : item.label}</span>
-                  {active && <span className="h-1.5 w-1.5 rounded-full bg-indigo-600" />}
-                </div>
+                  {active ? (
+                    <span className="h-1.5 w-1.5 rounded-full bg-indigo-600" />
+                  ) : (
+                    <span className="text-[10px] text-slate-400 opacity-0 group-hover:opacity-100">Switch</span>
+                  )}
+                </button>
               );
             })}
           </nav>
