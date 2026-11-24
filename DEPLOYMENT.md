@@ -89,9 +89,11 @@ pytest -q
 ### Backend (Render / Railway / AWS ECS)
 1. Set Environment Variables:
    - `ENVIRONMENT=production`
-   - `DATABASE_URL=postgresql+psycopg://user:password@host:5432/dbname`
+   - `DATABASE_URL=postgresql+psycopg2://user:password@host:5432/dbname`
    - `JWT_SECRET_KEY=<generate-64-character-random-hex-string>`
-   - `CORS_ORIGINS=["https://factoryflow.yourdomain.com"]`
+   - `CORS_ORIGINS=["https://factoryflow.yourdomain.com","https://*.vercel.app"]`
+   - `FIREBASE_PROJECT_ID=your-firebase-project-id`
+   - `FIREBASE_SERVICE_ACCOUNT_JSON={"type":"service_account",...}` (or path to file)
 2. Run database migrations:
    ```bash
    alembic upgrade head
@@ -103,7 +105,13 @@ pytest -q
 
 ### Frontend (Vercel / Netlify / Cloudflare Pages)
 1. Set Environment Variables:
-   - `VITE_API_URL=https://api.factoryflow.yourdomain.com/api`
+   - `VITE_API_BASE_URL=https://api.factoryflow.yourdomain.com/api`
+   - `VITE_FIREBASE_API_KEY=AIzaSy...`
+   - `VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com`
+   - `VITE_FIREBASE_PROJECT_ID=your-project`
+   - `VITE_FIREBASE_STORAGE_BUCKET=your-project.appspot.com`
+   - `VITE_FIREBASE_MESSAGING_SENDER_ID=...`
+   - `VITE_FIREBASE_APP_ID=1:...:web:...`
 2. Build command:
    ```bash
    npm run build
@@ -113,7 +121,20 @@ pytest -q
 
 ---
 
-## 6. Security and Compliance Highlights
+## 6. Firebase Authentication Setup
+
+### Firebase Console Setup
+1. In Firebase Console, go to **Build** → **Authentication** → **Sign-in method**.
+2. Enable **Email/Password**.
+3. Under **Authentication** → **Settings** → **Authorized domains**, ensure:
+   - `localhost` (for local development)
+   - `*.vercel.app` (for Vercel deployment)
+   - Your custom domain (e.g. `factoryflow.yourdomain.com`)
+4. In **Project settings** → **Service accounts**, generate a new private key and paste the contents into Render's `FIREBASE_SERVICE_ACCOUNT_JSON` environment variable.
+
+---
+
+## 7. Security and Compliance Highlights
 - **Password Hashing:** Argon2id with cryptographically secure salts.
 - **JWT Authentication:** Strict Bearer token validation with RBAC enforcement on every router.
 - **Perpetual Ledger Stock:** Zero mutable stock balances; all inventory positions are computed from the immutable `stock_ledger`.
