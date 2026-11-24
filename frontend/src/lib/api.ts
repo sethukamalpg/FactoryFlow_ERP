@@ -38,6 +38,9 @@ const patch = <T>(p: string, b?: unknown)   => req<T>("PATCH", p, b);
 export const login = (username: string, password: string) =>
   post<{ access_token: string; token_type: string; role: string; full_name: string }>("/auth/login", { username, password });
 
+export const getMyProfile = () =>
+  get<{ id: string; username: string; email: string; full_name: string; role: string; is_active: boolean }>("/auth/me");
+
 export const switchRole = (role: string) =>
   post<{ access_token: string; token_type: string; user: { id: string; username: string; role: string } }>(`/demo/switch-role/${role.toLowerCase()}`);
 

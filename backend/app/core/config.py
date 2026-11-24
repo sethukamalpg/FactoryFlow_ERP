@@ -43,6 +43,16 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 12  # 12 hours
 
+    # Firebase Authentication
+    FIREBASE_PROJECT_ID: str | None = Field(
+        default=None,
+        description="Firebase project ID from Firebase Console"
+    )
+    FIREBASE_SERVICE_ACCOUNT_JSON: str | None = Field(
+        default=None,
+        description="File path or raw JSON string of Firebase service account credentials"
+    )
+
     # CORS
     CORS_ORIGINS: List[str] = [
         "http://localhost:5173",

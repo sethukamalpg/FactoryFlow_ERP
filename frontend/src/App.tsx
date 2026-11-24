@@ -3,7 +3,8 @@ import EvaluatorShell, { useShell } from "./components/EvaluatorShell";
 import SalesmanView from "./views/SalesmanView";
 import ProductionView from "./views/ProductionView";
 import { AdminView, AdminManagementView, AuditorView, OwnerView } from "./views/AdminAuditorOwnerViews";
-import { login } from "./lib/api";
+import { login, getMyProfile } from "./lib/api";
+import { signIn, signUp, resetPassword, isFirebaseConfigured } from "./lib/firebase";
 
 function AppBody() {
   const { lang, mobilePreview, isOffline, role } = useShell();
@@ -44,8 +45,14 @@ function AppBody() {
 }
 
 function LoginScreen({ onAuth }: { onAuth: (role: string) => void }) {
-  const [username, setUsername] = useState("");
+  const [isSignUp, setIsSignUp] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetMsg, setResetMsg] = useState("");
+  const [resetLoading, setResetLoading] = useState(false);
   const [msg, setMsg] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -58,7 +65,7 @@ function LoginScreen({ onAuth }: { onAuth: (role: string) => void }) {
   ];
 
   async function handleQuickLogin(user: string) {
-    setUsername(user);
+    setEmail(user);
     setPassword("FactoryFlow@123");
     setMsg("");
     setLoading(true);
@@ -76,20 +83,66 @@ function LoginScreen({ onAuth }: { onAuth: (role: string) => void }) {
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setMsg("");
-    if (!username.trim() || !password) {
-      setMsg("Enter your username or email and password.");
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      setMsg("Please enter both email/username and password.");
       return;
     }
 
     setLoading(true);
     try {
-      const res = await login(username.trim(), password);
-      localStorage.setItem("ff_token", res.access_token);
-      onAuth(res.role);
+      if (isFirebaseConfigured) {
+        let token = "";
+        if (isSignUp) {
+          const res = await signUp(trimmedEmail, password);
+          token = res.token;
+        } else {
+          const res = await signIn(trimmedEmail, password);
+          token = res.token;
+        }
+        localStorage.setItem("ff_token", token);
+        const profile = await getMyProfile();
+        onAuth(profile.role);
+      } else {
+        const res = await login(trimmedEmail, password);
+        localStorage.setItem("ff_token", res.access_token);
+        onAuth(res.role);
+      }
     } catch (error: unknown) {
-      setMsg((error as Error).message);
+      const errMsg = (error as Error).message || "Authentication failed";
+      if (errMsg.includes("auth/invalid-credential") || errMsg.includes("auth/user-not-found") || errMsg.includes("auth/wrong-password")) {
+        setMsg("Invalid email or password. Please check your credentials.");
+      } else if (errMsg.includes("auth/email-already-in-use")) {
+        setMsg("This email is already registered. Please sign in instead.");
+      } else if (errMsg.includes("auth/weak-password")) {
+        setMsg("Password should be at least 6 characters.");
+      } else {
+        setMsg(errMsg);
+      }
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handlePasswordReset(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resetEmail.trim()) {
+      setResetMsg("Please enter your registered email address.");
+      return;
+    }
+    setResetLoading(true);
+    setResetMsg("");
+    try {
+      if (isFirebaseConfigured) {
+        await resetPassword(resetEmail.trim());
+        setResetMsg("Password reset link sent! Check your inbox.");
+      } else {
+        setResetMsg("Firebase project keys are not configured yet.");
+      }
+    } catch (err: unknown) {
+      setResetMsg((err as Error).message || "Failed to send reset email.");
+    } finally {
+      setResetLoading(false);
     }
   }
 
@@ -102,6 +155,15 @@ function LoginScreen({ onAuth }: { onAuth: (role: string) => void }) {
             <h1 className="text-xl font-bold tracking-tight text-slate-900">FactoryFlow ERP</h1>
             <p className="text-xs text-slate-500">Snack Manufacturing Enterprise System</p>
           </div>
+        </div>
+
+        {/* Auth mode status indicator */}
+        <div className="mb-4 flex items-center justify-between text-[11px] px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600">
+          <div className="flex items-center gap-1.5">
+            <span className={`h-2 w-2 rounded-full ${isFirebaseConfigured ? "bg-emerald-500" : "bg-amber-500"}`} />
+            <span>Auth: {isFirebaseConfigured ? "Firebase Authentication" : "Local Evaluation Mode"}</span>
+          </div>
+          {isFirebaseConfigured && <span className="font-semibold text-emerald-700">Active</span>}
         </div>
 
         {/* 1-Click Evaluator Quick Login */}
@@ -127,36 +189,115 @@ function LoginScreen({ onAuth }: { onAuth: (role: string) => void }) {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">Username or email</label>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">Email or Username</label>
             <input
               type="text"
               autoComplete="username"
-              value={username}
-              onChange={event => setUsername(event.target.value)}
+              value={email}
+              onChange={event => setEmail(event.target.value)}
               className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition"
-              placeholder="admin, salesman, or email"
+              placeholder="operator@factoryflow.in"
+              required
             />
           </div>
+
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">Password</label>
-            <input
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={event => setPassword(event.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition"
-              placeholder="Enter password"
-            />
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-semibold text-slate-700">Password</label>
+              <button
+                type="button"
+                onClick={() => setShowForgot(v => !v)}
+                className="text-[11px] font-medium text-indigo-600 hover:text-indigo-800"
+              >
+                Forgot password?
+              </button>
+            </div>
+            <div className="relative">
+              <input
+                type={showPassword ? "text" : "password"}
+                autoComplete={isSignUp ? "new-password" : "current-password"}
+                value={password}
+                onChange={event => setPassword(event.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 pr-10 text-sm outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition"
+                placeholder="Enter password"
+                required
+              />
+              <button
+                type="button"
+                aria-label="Toggle password visibility"
+                onClick={() => setShowPassword(v => !v)}
+                className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-600"
+              >
+                {showPassword ? "🙈" : "👁️"}
+              </button>
+            </div>
           </div>
-          {msg && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700">{msg}</div>}
+
+          {msg && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700">
+              {msg}
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={loading}
             className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-50 shadow-md shadow-indigo-100"
           >
-            {loading ? "Signing in..." : "Sign in"}
+            {loading ? "Authenticating..." : isSignUp ? "Create Account with Firebase" : "Sign in"}
           </button>
+
+          <div className="text-center pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsSignUp(v => !v);
+                setMsg("");
+              }}
+              className="text-xs text-slate-500 hover:text-indigo-600 transition"
+            >
+              {isSignUp ? "Already have an account? Sign In" : "Need an account? Register with Firebase"}
+            </button>
+          </div>
         </form>
+
+        {showForgot && (
+          <div className="mt-5 pt-4 border-t border-slate-200">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Reset Password</h3>
+            <p className="text-[11px] text-slate-500 mb-3">Enter your registered email to receive a password reset link.</p>
+            <form onSubmit={handlePasswordReset} className="space-y-2.5">
+              <input
+                type="email"
+                value={resetEmail}
+                onChange={e => setResetEmail(e.target.value)}
+                placeholder="name@factoryflow.in"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-indigo-600"
+                required
+              />
+              {resetMsg && (
+                <div className={`p-2 rounded text-xs ${resetMsg.includes("sent") ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-rose-50 text-rose-700 border border-rose-200"}`}>
+                  {resetMsg}
+                </div>
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={resetLoading}
+                  className="bg-slate-900 text-white rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {resetLoading ? "Sending..." : "Send Reset Email"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowForgot(false)}
+                  className="text-slate-500 text-xs px-2 py-1.5 hover:text-slate-700"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
       </div>
     </div>
   );

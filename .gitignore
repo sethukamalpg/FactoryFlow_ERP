@@ -63,5 +63,13 @@ htmlcov/
 # --- Logs ---
 *.log
 
+# --- Firebase Service Account Keys & Secrets ---
+*firebase*.json
+*service-account*.json
+serviceAccountKey.json
+firebase-service-account.json
+backend/*service*.json
+backend/*firebase*.json
+
 # --- Problem Statement (keep for reference) ---
 # *.pdf
