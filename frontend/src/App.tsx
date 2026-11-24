@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import EvaluatorShell, { useShell } from "./components/EvaluatorShell";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import SalesmanView from "./views/SalesmanView";
 import ProductionView from "./views/ProductionView";
 import { AdminView, AdminManagementView, AuditorView, OwnerView } from "./views/AdminAuditorOwnerViews";
@@ -335,7 +336,9 @@ export default function App() {
       onRoleChange={role => setInitRole(role)}
       onSignOut={() => { localStorage.removeItem("ff_token"); setAuthed(false); }}
     >
-      <AppBody />
+      <ErrorBoundary>
+        <AppBody />
+      </ErrorBoundary>
     </EvaluatorShell>
   );
 }

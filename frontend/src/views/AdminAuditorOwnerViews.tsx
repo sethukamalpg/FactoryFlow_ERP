@@ -284,21 +284,21 @@ export function AdminView({ lang: _lang }: { lang: Lang }) {
                   <div className="bg-slate-50 rounded-lg p-3 text-xs flex flex-wrap items-center justify-between gap-3 text-slate-600">
                     <div className="flex items-center gap-4">
                       <span>
-                        Taxable: <strong className="text-slate-900 tabular-nums">₹{o.gst_preview.taxable_amount.toFixed(2)}</strong>
+                        Taxable: <strong className="text-slate-900 tabular-nums">₹{Number(o.gst_preview.taxable_amount || 0).toFixed(2)}</strong>
                       </span>
                       <span>
                         GST:{" "}
                         <strong className="text-slate-900 tabular-nums">
                           {o.gst_preview.is_intra_state
-                            ? `CGST ₹${o.gst_preview.cgst_amount.toFixed(2)} + SGST ₹${o.gst_preview.sgst_amount.toFixed(2)}`
-                            : `IGST ₹${o.gst_preview.igst_amount.toFixed(2)}`}
+                            ? `CGST ₹${Number(o.gst_preview.cgst_amount || 0).toFixed(2)} + SGST ₹${Number(o.gst_preview.sgst_amount || 0).toFixed(2)}`
+                            : `IGST ₹${Number(o.gst_preview.igst_amount || 0).toFixed(2)}`}
                         </strong>
                       </span>
                     </div>
                     <div>
                       Grand Total:{" "}
                       <strong className="text-indigo-700 text-sm tabular-nums">
-                        ₹{o.gst_preview.grand_total.toFixed(2)}
+                        ₹{Number(o.gst_preview.grand_total || 0).toFixed(2)}
                       </strong>
                     </div>
                   </div>

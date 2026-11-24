@@ -436,7 +436,7 @@ export default function SalesmanView({ lang, mobilePreview, isOffline }: Props) 
                         )}
                       </td>
                       <td className="px-6 py-3 text-right font-semibold text-slate-900 tabular-nums">
-                        ₹{(o.gst_preview?.grand_total ?? 0).toFixed(2)}
+                        ₹{(Number(o.gst_preview?.grand_total) || 0).toFixed(2)}
                       </td>
                     </tr>
                   );
