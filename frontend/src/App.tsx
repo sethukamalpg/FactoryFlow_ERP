@@ -42,7 +42,7 @@ const DEMO_PRESETS = [
 ] as const;
 
 function LoginScreen() {
-  const { login, loginWithGoogle, loginLocal, register, sendReset, isFirebaseReady } = useAuth();
+  const { login, loginWithGoogle, loginLocal, register, sendReset, isFirebaseReady, error: authError } = useAuth();
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem("ff_lang") === "ta" ? "ta" : "en"));
   const toggleLang = (next: Lang) => {
     localStorage.setItem("ff_lang", next);
@@ -317,9 +317,9 @@ function LoginScreen() {
               </div>
             </div>
 
-            {msg && (
+            {(msg || authError) && (
               <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-[#DC2626]">
-                {msg}
+                {msg || authError}
               </div>
             )}
 
@@ -414,27 +414,31 @@ function AuthenticatedApp() {
   };
 
   return (
-    <ErpShellProvider onSwitchRole={handleSwitchRole}>
-      <Layout
-        userEmail={erpUser.email}
-        userName={erpUser.full_name}
-        isFirebaseVerified={Boolean(firebaseUser)}
-        canSwitchRoles={DEMO_ENABLED}
-        onRoleChange={handleSwitchRole}
-        onSignOut={logout}
-      >
-        <ErrorBoundary key={erpUser.role}>
-          <AppBody key={erpUser.role} onSwitchRole={handleSwitchRole} />
-        </ErrorBoundary>
-      </Layout>
-    </ErpShellProvider>
+    <ErrorBoundary fallbackTitle="FactoryFlow Error">
+      <ErpShellProvider onSwitchRole={handleSwitchRole}>
+        <Layout
+          userEmail={erpUser.email}
+          userName={erpUser.full_name}
+          isFirebaseVerified={Boolean(firebaseUser)}
+          canSwitchRoles={DEMO_ENABLED}
+          onRoleChange={handleSwitchRole}
+          onSignOut={logout}
+        >
+          <ErrorBoundary key={erpUser.role}>
+            <AppBody key={erpUser.role} onSwitchRole={handleSwitchRole} />
+          </ErrorBoundary>
+        </Layout>
+      </ErpShellProvider>
+    </ErrorBoundary>
   );
 }
 
 export default function App() {
   return (
-    <AuthProvider>
-      <AuthenticatedApp />
-    </AuthProvider>
+    <ErrorBoundary fallbackTitle="Application Error">
+      <AuthProvider>
+        <AuthenticatedApp />
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }

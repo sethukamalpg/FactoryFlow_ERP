@@ -3,6 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import {
   signIn,
   signInWithGoogle,
+  consumeGoogleRedirect,
   signUp,
   signOut as firebaseSignOut,
   resetPassword,
@@ -30,7 +31,7 @@ interface AuthContextType {
   error: string | null;
   isFirebaseReady: boolean;
   login: (email: string, pass: string) => Promise<ErpProfile>;
-  loginWithGoogle: () => Promise<ErpProfile>;
+  loginWithGoogle: () => Promise<ErpProfile | null>;
   loginLocal: (username: string, pass: string) => Promise<ErpProfile>;
   register: (email: string, pass: string) => Promise<ErpProfile>;
   switchDemoRole: (targetRole: string) => Promise<ErpProfile>;
@@ -89,6 +90,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         active = false;
       };
     }
+
+    consumeGoogleRedirect().catch(() => null);
 
     const unsubscribe = onAuthChange(async (user) => {
       if (!active) return;
@@ -151,13 +154,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  async function loginWithGoogle(): Promise<ErpProfile> {
+  async function loginWithGoogle(): Promise<ErpProfile | null> {
     setError(null);
     setLoading(true);
     try {
-      const { user, token: idToken } = await signInWithGoogle();
-      setFirebaseUser(user);
-      return await fetchProfileWithToken(idToken);
+      const res = await signInWithGoogle();
+      if (!res) return null;
+      setFirebaseUser(res.user);
+      return await fetchProfileWithToken(res.token);
     } catch (err: unknown) {
       setError((err as Error).message || "Google sign-in failed");
       throw err;

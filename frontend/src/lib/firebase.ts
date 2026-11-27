@@ -3,8 +3,10 @@ import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
 import {
   getAuth,
   GoogleAuthProvider,
+  getRedirectResult,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   createUserWithEmailAndPassword,
   signOut as firebaseSignOut,
   sendPasswordResetEmail,
@@ -47,12 +49,28 @@ export async function signIn(email: string, pass: string): Promise<{ user: Fireb
 }
 
 /**
- * Sign in with Google popup using Firebase Authentication.
+ * Sign in with Google popup (falls back to redirect if popup is blocked).
  */
-export async function signInWithGoogle(): Promise<{ user: FirebaseUser; token: string }> {
+export async function signInWithGoogle(): Promise<{ user: FirebaseUser; token: string } | null> {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
-  const credential = await signInWithPopup(auth, provider);
+  try {
+    const credential = await signInWithPopup(auth, provider);
+    const token = await credential.user.getIdToken();
+    return { user: credential.user, token };
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code || "";
+    if (code === "auth/popup-blocked") {
+      await signInWithRedirect(auth, provider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function consumeGoogleRedirect(): Promise<{ user: FirebaseUser; token: string } | null> {
+  const credential = await getRedirectResult(auth);
+  if (!credential?.user) return null;
   const token = await credential.user.getIdToken();
   return { user: credential.user, token };
 }
