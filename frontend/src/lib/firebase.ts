@@ -2,7 +2,9 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
 import {
   getAuth,
+  GoogleAuthProvider,
   signInWithEmailAndPassword,
+  signInWithPopup,
   createUserWithEmailAndPassword,
   signOut as firebaseSignOut,
   sendPasswordResetEmail,
@@ -40,6 +42,17 @@ export const auth: Auth = getAuth(firebaseApp);
  */
 export async function signIn(email: string, pass: string): Promise<{ user: FirebaseUser; token: string }> {
   const credential = await signInWithEmailAndPassword(auth, email.trim(), pass);
+  const token = await credential.user.getIdToken();
+  return { user: credential.user, token };
+}
+
+/**
+ * Sign in with Google popup using Firebase Authentication.
+ */
+export async function signInWithGoogle(): Promise<{ user: FirebaseUser; token: string }> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  const credential = await signInWithPopup(auth, provider);
   const token = await credential.user.getIdToken();
   return { user: credential.user, token };
 }

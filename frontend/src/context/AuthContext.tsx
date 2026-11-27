@@ -2,6 +2,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import {
   signIn,
+  signInWithGoogle,
   signUp,
   signOut as firebaseSignOut,
   resetPassword,
@@ -29,6 +30,7 @@ interface AuthContextType {
   error: string | null;
   isFirebaseReady: boolean;
   login: (email: string, pass: string) => Promise<ErpProfile>;
+  loginWithGoogle: () => Promise<ErpProfile>;
   loginLocal: (username: string, pass: string) => Promise<ErpProfile>;
   register: (email: string, pass: string) => Promise<ErpProfile>;
   switchDemoRole: (targetRole: string) => Promise<ErpProfile>;
@@ -149,6 +151,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
+  async function loginWithGoogle(): Promise<ErpProfile> {
+    setError(null);
+    setLoading(true);
+    try {
+      const { user, token: idToken } = await signInWithGoogle();
+      setFirebaseUser(user);
+      return await fetchProfileWithToken(idToken);
+    } catch (err: unknown) {
+      setError((err as Error).message || "Google sign-in failed");
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function loginLocal(username: string, pass: string): Promise<ErpProfile> {
     setError(null);
     setLoading(true);
@@ -217,6 +234,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         error,
         isFirebaseReady: isFirebaseConfigured,
         login,
+        loginWithGoogle,
         loginLocal,
         register,
         switchDemoRole,
