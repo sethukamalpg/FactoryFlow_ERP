@@ -7,7 +7,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -18,7 +18,10 @@ from app.schemas.sales import (
     OrderAvailabilityResponse,
     OrderCreate,
     OrderListResponse,
+    OrderRejectRequest,
     OrderResponse,
+    OrderUpdate,
+    PartialFulfillResponse,
 )
 from app.services.audit_service import serialize_audit_data
 from app.services.idempotency_service import check_idempotency, store_idempotency_response
@@ -28,6 +31,9 @@ from app.services.sales_service import (
     create_sales_order,
     get_order_by_id,
     list_orders,
+    partial_fulfill_order,
+    reject_sales_order,
+    update_sales_order,
 )
 
 router = APIRouter()
@@ -172,5 +178,55 @@ def approve_order_endpoint(
             response_body=resp.model_dump(),
         )
 
+    db.commit()
+    return resp
+
+
+# ---------------------------------------------------------------------------
+# 6. PATCH /api/orders/{id} — Admin Edits Quantities / Prices Prior to Invoice
+# ---------------------------------------------------------------------------
+@router.patch("/{id}", response_model=OrderResponse, status_code=status.HTTP_200_OK)
+def update_order_endpoint(
+    id: uuid.UUID,
+    payload: OrderUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_invoice_approvers),
+    _auditor_check: User = Depends(auditor_read_only_guard),
+) -> OrderResponse:
+    """Admin edits pending order quantities or unit prices and recalculates live stock status."""
+    resp = update_sales_order(db, order_id=id, payload=payload, current_user=current_user)
+    db.commit()
+    return resp
+
+
+# ---------------------------------------------------------------------------
+# 7. POST /api/orders/{id}/reject — Admin Rejects / Cancels Order
+# ---------------------------------------------------------------------------
+@router.post("/{id}/reject", response_model=OrderResponse, status_code=status.HTTP_200_OK)
+def reject_order_endpoint(
+    id: uuid.UUID,
+    payload: OrderRejectRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_invoice_approvers),
+    _auditor_check: User = Depends(auditor_read_only_guard),
+) -> OrderResponse:
+    """Admin rejects/cancels a pending or shortage order with reason."""
+    resp = reject_sales_order(db, order_id=id, reason=payload.reason, current_user=current_user)
+    db.commit()
+    return resp
+
+
+# ---------------------------------------------------------------------------
+# 8. POST /api/orders/{id}/partial-fulfill — Invoice Available Stock + Backorder Rest
+# ---------------------------------------------------------------------------
+@router.post("/{id}/partial-fulfill", response_model=PartialFulfillResponse, status_code=status.HTTP_201_CREATED)
+def partial_fulfill_order_endpoint(
+    id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_invoice_approvers),
+    _auditor_check: User = Depends(auditor_read_only_guard),
+) -> PartialFulfillResponse:
+    """Partially fulfill available FG stock as a GST invoice and leave shortage as pending backorder."""
+    resp = partial_fulfill_order(db, order_id=id, current_user=current_user)
     db.commit()
     return resp

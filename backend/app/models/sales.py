@@ -216,6 +216,10 @@ class CreditNote(Base):
     credit_note_number: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     credit_date: Mapped[date] = mapped_column(Date, nullable=False)
     reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    return_condition: Mapped[str | None] = mapped_column(
+        String(255), nullable=True,
+        comment="Verified return inspection condition required before restocking saleable returns"
+    )
     # True → inserts CREDIT_NOTE_RETURN in stock_ledger + new fifo_cost_layers row
     restock_items: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False,
                                                  server_default=text("false"))

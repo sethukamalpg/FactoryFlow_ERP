@@ -58,6 +58,7 @@ def list_invoices_endpoint(
         db,
         customer_id=customer_id,
         status_filter=status,
+        current_user=current_user,
         page=page,
         page_size=page_size,
     )
@@ -72,7 +73,14 @@ def get_invoice_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(_invoice_readers),
 ) -> InvoiceResponse:
-    return get_invoice_by_id(db, invoice_id=id)
+    inv_resp = get_invoice_by_id(db, invoice_id=id)
+    if current_user.role == UserRole.SALESMAN:
+        from app.models.sales import Invoice as InvModel
+        inv_obj = db.get(InvModel, id)
+        order_owner = inv_obj.sales_order.created_by if (inv_obj and inv_obj.sales_order) else None
+        if inv_resp.created_by != current_user.id and order_owner != current_user.id:
+            raise HTTPException(status_code=403, detail="Salesmen can only view invoices for their own orders.")
+    return inv_resp
 
 
 # ---------------------------------------------------------------------------
@@ -165,9 +173,12 @@ def get_invoice_pdf_endpoint(
 ):
     """Download or view Indian GST Tax Invoice PDF with dispatched FEFO batch numbers."""
     invoice_resp = get_invoice_by_id(db, id)
-    # Check salesman access
-    if current_user.role == UserRole.SALESMAN and invoice_resp.created_by != current_user.id:
-        raise HTTPException(status_code=403, detail="Salesmen can only download invoices for their own orders.")
+    if current_user.role == UserRole.SALESMAN:
+        from app.models.sales import Invoice as InvModel
+        inv_obj = db.get(InvModel, id)
+        order_owner = inv_obj.sales_order.created_by if (inv_obj and inv_obj.sales_order) else None
+        if invoice_resp.created_by != current_user.id and order_owner != current_user.id:
+            raise HTTPException(status_code=403, detail="Salesmen can only download invoices for their own orders.")
 
     pdf_stream = generate_invoice_pdf(db, id)
     return StreamingResponse(

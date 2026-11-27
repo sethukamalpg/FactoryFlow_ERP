@@ -363,14 +363,19 @@ def get_scaled_bom(
     scaled_ingredients: list[ScaledIngredientLine] = []
     for line in active_version.bom_lines:
         scaled_qty = line.qty_per_batch * scaling_factor
+        conv = line.item.conversion_factor if line.item.conversion_factor > 0 else Decimal("1.0000")
+        scaled_display = (scaled_qty / conv).quantize(Decimal("0.0001"))
         scaled_ingredients.append(
             ScaledIngredientLine(
                 item_id=line.item_id,
                 sku=line.item.sku,
                 name=line.item.name,
                 base_unit=line.item.base_unit,
+                display_unit=line.item.display_unit,
+                conversion_factor=conv,
                 standard_batch_qty=line.qty_per_batch,
                 scaled_required_qty=scaled_qty.quantize(Decimal("0.0001")),
+                scaled_required_qty_display=scaled_display,
             )
         )
 

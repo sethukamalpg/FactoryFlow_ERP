@@ -51,6 +51,7 @@ def create_item(
         display_unit=item_in.display_unit,
         conversion_factor=factor,
         gst_rate=item_in.gst_rate,
+        reorder_level=item_in.reorder_level,
         hsn_code=item_in.hsn_code,
         is_active=item_in.is_active,
     )
@@ -149,6 +150,8 @@ def update_item(
         item.item_type = item_in.item_type
     if item_in.gst_rate is not None:
         item.gst_rate = item_in.gst_rate
+    if item_in.reorder_level is not None:
+        item.reorder_level = item_in.reorder_level
     if item_in.hsn_code is not None:
         item.hsn_code = item_in.hsn_code
     if item_in.is_active is not None:

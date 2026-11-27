@@ -34,10 +34,12 @@ app = FastAPI(
     redoc_url="/redoc"
 )
 
-# CORS Middleware configuration
+# CORS Middleware configuration (explicit origins + Vercel preview regex; avoid '*' + credentials clash)
+_allow_origins = [o for o in settings.CORS_ORIGINS if o != "*" and "*" not in o]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
+    allow_origins=_allow_origins or ["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origin_regex=r"https://.*\.vercel\.app|http://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

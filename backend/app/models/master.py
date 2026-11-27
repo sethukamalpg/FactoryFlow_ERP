@@ -120,6 +120,11 @@ class Item(Base):
         Numeric(9, 4), nullable=False, default=Decimal("5.0000"),
         comment="Total GST % (e.g. 5.0000 = 2.5 CGST + 2.5 SGST for intra-state)"
     )
+    reorder_level: Mapped[Decimal] = mapped_column(
+        Numeric(14, 4), nullable=False, default=Decimal("0.0000"),
+        server_default=text("0.0000"),
+        comment="Low-stock alert threshold in base_unit (0 = disabled)"
+    )
     hsn_code: Mapped[str | None] = mapped_column(String(8), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True,
                                             server_default=text("true"))
@@ -136,6 +141,7 @@ class Item(Base):
     __table_args__ = (
         CheckConstraint("conversion_factor > 0", name="ck_items_conversion_factor_pos"),
         CheckConstraint("gst_rate >= 0", name="ck_items_gst_rate_nonneg"),
+        CheckConstraint("reorder_level >= 0", name="ck_items_reorder_level_nonneg"),
     )
 
     # NO current_stock column — ledger-only stock balance

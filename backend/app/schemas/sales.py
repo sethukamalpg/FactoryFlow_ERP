@@ -58,6 +58,29 @@ class OrderCreate(BaseModel):
     lines: list[OrderLineCreate] = Field(..., min_length=1)
 
 
+class OrderLineUpdate(BaseModel):
+    line_id: uuid.UUID | None = None
+    item_id: uuid.UUID | None = None
+    ordered_qty: Decimal = Field(..., gt=Decimal("0.0000"))
+    unit_price: Decimal = Field(..., ge=Decimal("0.00"))
+
+
+class OrderUpdate(BaseModel):
+    notes: str | None = Field(default=None, max_length=500)
+    lines: list[OrderLineUpdate] = Field(..., min_length=1)
+
+
+class OrderRejectRequest(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+class PartialFulfillResponse(BaseModel):
+    invoice: "InvoiceResponse"
+    backorder: "OrderResponse | None" = None
+    fulfilled_qty: Decimal
+    backorder_qty: Decimal
+
+
 class OrderResponse(BaseModel):
     id: uuid.UUID
     customer_id: uuid.UUID
@@ -162,8 +185,13 @@ class InvoiceListResponse(BaseModel):
 # ---------------------------------------------------------------------------
 class CreditNoteCreate(BaseModel):
     reason: str = Field(..., max_length=500)
+    return_condition: str = Field(
+        default="SALEABLE",
+        max_length=255,
+        description="Verified condition of returned goods (must be SALEABLE to restock)",
+    )
     amount: Decimal | None = Field(default=None, gt=Decimal("0.00"), description="Optional credit amount; defaults to full remaining balance if omitted")
-    restock_items: bool = Field(default=False, description="If True, returns undamaged dispatched goods to stock_ledger & FIFO cost layers")
+    restock_items: bool = Field(default=False, description="If True, returns verified saleable goods to stock_ledger & FIFO cost layers")
 
 
 class CreditNoteResponse(BaseModel):
@@ -173,6 +201,7 @@ class CreditNoteResponse(BaseModel):
     invoice_number: str
     credit_date: date
     reason: str
+    return_condition: str | None = None
     restock_items: bool
     total_credit_amount: Decimal
     created_by: uuid.UUID

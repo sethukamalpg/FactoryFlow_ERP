@@ -23,13 +23,17 @@ const firebaseConfig = {
 // Check if Firebase credentials are provided
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey &&
+  firebaseConfig.authDomain &&
   firebaseConfig.projectId &&
+  firebaseConfig.appId &&
   firebaseConfig.apiKey !== "your_api_key_here"
 );
 
 // Prevent duplicate Firebase app instances
-const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-export const auth: Auth = getAuth(app);
+export const firebaseApp: FirebaseApp =
+  getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+
+export const auth: Auth = getAuth(firebaseApp);
 
 /**
  * Sign in with email and password using Firebase Authentication.
@@ -66,10 +70,10 @@ export async function signOut(): Promise<void> {
 /**
  * Retrieve the current active Firebase ID token (refreshed if needed).
  */
-export async function getIdToken(): Promise<string | null> {
+export async function getIdToken(forceRefresh = false): Promise<string | null> {
   const user = auth.currentUser;
   if (!user) return null;
-  return user.getIdToken();
+  return user.getIdToken(forceRefresh);
 }
 
 /**

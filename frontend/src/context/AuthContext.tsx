@@ -1,5 +1,5 @@
 // frontend/src/context/AuthContext.tsx
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import {
   signIn,
   signUp,
@@ -9,15 +9,16 @@ import {
   isFirebaseConfigured,
   type FirebaseUser,
 } from "../lib/firebase";
+import {
+  getMyProfile,
+  isRs256Jwt,
+  login as apiLogin,
+  logout as apiLogout,
+  switchRole as apiSwitchRole,
+  type UserRecord,
+} from "../lib/api";
 
-export interface ErpProfile {
-  id: string;
-  username: string;
-  email: string;
-  full_name: string;
-  role: string;
-  is_active: boolean;
-}
+export type ErpProfile = UserRecord;
 
 interface AuthContextType {
   firebaseUser: FirebaseUser | null;
@@ -28,7 +29,9 @@ interface AuthContextType {
   error: string | null;
   isFirebaseReady: boolean;
   login: (email: string, pass: string) => Promise<ErpProfile>;
+  loginLocal: (username: string, pass: string) => Promise<ErpProfile>;
   register: (email: string, pass: string) => Promise<ErpProfile>;
+  switchDemoRole: (targetRole: string) => Promise<ErpProfile>;
   logout: () => Promise<void>;
   sendReset: (email: string) => Promise<void>;
   clearError: () => void;
@@ -44,65 +47,82 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  async function fetchErpProfile(authToken: string): Promise<ErpProfile> {
-    const res = await fetch("/api/auth/me", {
-      headers: {
-        Authorization: `Bearer ${authToken}`,
-        "Content-Type": "application/json",
-      },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: "Failed to load ERP profile" }));
-      throw new Error(err.detail || "Authentication verification failed");
-    }
-    const profile = (await res.json()) as ErpProfile;
+  const fetchProfileWithToken = useCallback(async (authToken: string): Promise<ErpProfile> => {
+    localStorage.setItem("ff_token", authToken);
+    setToken(authToken);
+    const profile = await getMyProfile();
     setErpUser(profile);
     return profile;
-  }
+  }, []);
 
-  // Subscribe to Firebase Auth state
   useEffect(() => {
-    if (!isFirebaseConfigured) {
-      // In development without Firebase keys yet, preserve local session if present
+    let active = true;
+
+    async function verifyStoredSession() {
       const existingToken = localStorage.getItem("ff_token");
-      if (existingToken) {
-        fetchErpProfile(existingToken)
-          .catch(() => {
-            localStorage.removeItem("ff_token");
-            setToken(null);
-            setErpUser(null);
-          })
-          .finally(() => setLoading(false));
-      } else {
-        setLoading(false);
+      if (!existingToken) {
+        if (active) setLoading(false);
+        return;
       }
-      return;
+      try {
+        const profile = await getMyProfile();
+        if (active) {
+          setErpUser(profile);
+          setToken(existingToken);
+        }
+      } catch {
+        localStorage.removeItem("ff_token");
+        if (active) {
+          setToken(null);
+          setErpUser(null);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    if (!isFirebaseConfigured) {
+      verifyStoredSession();
+      return () => {
+        active = false;
+      };
     }
 
     const unsubscribe = onAuthChange(async (user) => {
+      if (!active) return;
       setFirebaseUser(user);
       if (user) {
         try {
           const idToken = await user.getIdToken();
-          localStorage.setItem("ff_token", idToken);
-          setToken(idToken);
-          await fetchErpProfile(idToken);
+          await fetchProfileWithToken(idToken);
         } catch (err: unknown) {
           setError((err as Error).message);
           setErpUser(null);
+          localStorage.removeItem("ff_token");
+          setToken(null);
+        } finally {
+          if (active) setLoading(false);
         }
       } else {
-        localStorage.removeItem("ff_token");
-        setToken(null);
-        setErpUser(null);
+        // Keep local HS256 evaluator session if valid; clear stale Firebase RS256 token
+        const existingToken = localStorage.getItem("ff_token");
+        if (existingToken && !isRs256Jwt(existingToken)) {
+          await verifyStoredSession();
+        } else {
+          localStorage.removeItem("ff_token");
+          setToken(null);
+          setErpUser(null);
+          if (active) setLoading(false);
+        }
       }
-      setLoading(false);
     });
 
-    return () => unsubscribe();
-  }, []);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [fetchProfileWithToken]);
 
-  // Listen for global auth expiration events from api client
   useEffect(() => {
     const handleAuthExpired = () => {
       localStorage.removeItem("ff_token");
@@ -120,13 +140,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const { user, token: idToken } = await signIn(email, pass);
       setFirebaseUser(user);
-      setToken(idToken);
-      localStorage.setItem("ff_token", idToken);
-      const profile = await fetchErpProfile(idToken);
-      return profile;
+      return await fetchProfileWithToken(idToken);
     } catch (err: unknown) {
-      const msg = (err as Error).message || "Login failed";
-      setError(msg);
+      setError((err as Error).message || "Login failed");
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function loginLocal(username: string, pass: string): Promise<ErpProfile> {
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await apiLogin(username, pass);
+      return await fetchProfileWithToken(res.access_token);
+    } catch (err: unknown) {
+      setError((err as Error).message || "Login failed");
       throw err;
     } finally {
       setLoading(false);
@@ -139,23 +169,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const { user, token: idToken } = await signUp(email, pass);
       setFirebaseUser(user);
-      setToken(idToken);
-      localStorage.setItem("ff_token", idToken);
-      const profile = await fetchErpProfile(idToken);
-      return profile;
+      return await fetchProfileWithToken(idToken);
     } catch (err: unknown) {
-      const msg = (err as Error).message || "Registration failed";
-      setError(msg);
+      setError((err as Error).message || "Registration failed");
       throw err;
     } finally {
       setLoading(false);
     }
   }
 
+  async function switchDemoRole(targetRole: string): Promise<ErpProfile> {
+    const res = await apiSwitchRole(targetRole);
+    return await fetchProfileWithToken(res.access_token);
+  }
+
   async function logout(): Promise<void> {
     setLoading(true);
     try {
-      if (isFirebaseConfigured) {
+      await apiLogout();
+      if (isFirebaseConfigured && firebaseUser) {
         await firebaseSignOut();
       }
     } catch {
@@ -179,20 +211,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         firebaseUser,
         erpUser,
-        role: erpUser?.role ?? "OWNER",
+        role: erpUser?.role ?? "",
         token,
         loading,
         error,
         isFirebaseReady: isFirebaseConfigured,
         login,
+        loginLocal,
         register,
+        switchDemoRole,
         logout,
         sendReset,
         clearError: () => setError(null),
         refreshProfile: async () => {
           const currentToken = token || localStorage.getItem("ff_token");
           if (!currentToken) return null;
-          return fetchErpProfile(currentToken);
+          return fetchProfileWithToken(currentToken);
         },
       }}
     >

@@ -151,6 +151,31 @@ def logout(
         )
 
     token = creds.credentials
+    import jwt as _pyjwt
+    from app.core.firebase import verify_firebase_id_token
+
+    alg = ""
+    try:
+        alg = str(_pyjwt.get_unverified_header(token).get("alg", "")).upper()
+    except _pyjwt.InvalidTokenError:
+        alg = ""
+
+    if alg != "HS256":
+        claims = verify_firebase_id_token(token)
+        if claims:
+            fb_uid = claims.get("uid") or claims.get("user_id") or claims.get("sub")
+            user = db.scalars(select(User).where(User.firebase_uid == fb_uid)).first() if fb_uid else None
+            _write_audit(
+                db,
+                action="LOGOUT",
+                entity_type="users",
+                entity_id=str(user.id) if user else fb_uid,
+                role=user.role.value if user else None,
+                user_id=user.id if user else None,
+                ip_address=_client_ip(request),
+            )
+            return {"message": "Logged out successfully"}
+
     payload = decode_token(token)  # raises 401 on invalid/expired
     jti: str = payload.get("jti", "")
     sub: str = payload.get("sub", "")
@@ -248,3 +273,31 @@ def toggle_user_active(
     db.commit()
     db.refresh(user)
     return UserResponse.model_validate(user)
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from app.core.firebase_auth import verify_firebase_token
+from app.dependencies import get_db
+from app.models.user import User  # Adjust import to your user model
+
+router = APIRouter()
+
+@router.get("/me")
+def get_current_user_profile(
+    decoded_token: dict = Depends(verify_firebase_token),
+    db: Session = Depends(get_db)
+):
+    firebase_uid = decoded_token.get("uid")
+    email = decoded_token.get("email")
+
+    # Look up the user in PostgreSQL
+    user = db.query(User).filter(User.firebase_uid == firebase_uid).first()
+    if not user:
+        # Or automatically provision/link the user here
+        raise HTTPException(status_code=404, detail="User not found in system")
+
+    return {
+        "id": user.id,
+        "email": user.email,
+        "role": user.role,
+        "name": getattr(user, "name", email)
+    }

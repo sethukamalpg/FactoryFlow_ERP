@@ -55,11 +55,13 @@ from app.schemas.sales import (
     OrderLineResponse,
     OrderListResponse,
     OrderResponse,
+    OrderUpdate,
+    PartialFulfillResponse,
     PaymentCreate,
     PaymentResponse,
 )
 from app.services.audit_service import model_to_audit_dict, record_audit_event
-from app.services.gst_service import OUR_STATE_CODE, compute_gst_split
+from app.services.gst_service import OUR_STATE_CODE, compute_gst_split, get_indian_financial_year
 from app.services.inventory_service import (
     consume_stock_fifo,
     get_live_stock,
@@ -118,17 +120,22 @@ def hydrate_order(db: Session, order: SalesOrder) -> OrderResponse:
 
     tot_gst = total_cgst + total_sgst + total_igst
     grand_tot = total_taxable + tot_gst
-    half_gst_rate = Decimal("2.5000") if is_intra_order else Decimal("0.0000")
+    effective_rate = (
+        ((tot_gst / total_taxable) * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if total_taxable > Decimal("0.00")
+        else Decimal("5.00")
+    )
+    half_rate = (effective_rate / Decimal("2")).quantize(Decimal("0.01")) if is_intra_order else Decimal("0.00")
 
     gst_preview = GSTBreakdown(
         taxable_amount=total_taxable,
-        gst_rate=Decimal("5.0000"),
+        gst_rate=effective_rate,
         is_intra_state=is_intra_order,
-        cgst_rate=half_gst_rate,
+        cgst_rate=half_rate,
         cgst_amount=total_cgst,
-        sgst_rate=half_gst_rate,
+        sgst_rate=half_rate,
         sgst_amount=total_sgst,
-        igst_rate=Decimal("5.0000") if not is_intra_order else Decimal("0.0000"),
+        igst_rate=effective_rate if not is_intra_order else Decimal("0.00"),
         igst_amount=total_igst,
         total_gst=tot_gst,
         grand_total=grand_tot,
@@ -256,6 +263,123 @@ def create_sales_order(
     return hydrate_order(db, order)
 
 
+def update_sales_order(
+    db: Session,
+    *,
+    order_id: uuid.UUID,
+    payload: OrderUpdate,
+    current_user: User,
+) -> OrderResponse:
+    """Admin edits pending/shortage order quantities or prices prior to invoicing."""
+    order = db.get(SalesOrder, order_id)
+    if order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Order '{order_id}' not found.")
+    if order.status in (SalesOrderStatus.INVOICED, SalesOrderStatus.DISPATCHED, SalesOrderStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Order in status '{order.status.value}' cannot be edited.",
+        )
+
+    before_dict = model_to_audit_dict(order)
+
+    if payload.notes is not None:
+        order.notes = payload.notes
+
+    existing_lines_by_item = {l.item_id: l for l in order.lines}
+    existing_lines_by_id = {l.id: l for l in order.lines}
+
+    for line_upd in payload.lines:
+        target = None
+        if line_upd.line_id and line_upd.line_id in existing_lines_by_id:
+            target = existing_lines_by_id[line_upd.line_id]
+        elif line_upd.item_id and line_upd.item_id in existing_lines_by_item:
+            target = existing_lines_by_item[line_upd.item_id]
+
+        if target is not None:
+            target.qty_ordered = line_upd.ordered_qty.quantize(Decimal("0.0001"))
+            target.unit_price = line_upd.unit_price.quantize(Decimal("0.01"))
+        elif line_upd.item_id is not None:
+            item = db.get(Item, line_upd.item_id)
+            if item is None or item.item_type != ItemType.FINISHED_GOOD:
+                raise HTTPException(status_code=400, detail="Valid FINISHED_GOOD item required.")
+            db.add(
+                SalesOrderLine(
+                    sales_order_id=order.id,
+                    item_id=item.id,
+                    qty_ordered=line_upd.ordered_qty.quantize(Decimal("0.0001")),
+                    unit_price=line_upd.unit_price.quantize(Decimal("0.01")),
+                )
+            )
+    db.flush()
+    db.refresh(order)
+
+    # Recompute stock availability
+    total_shortage = Decimal("0.0000")
+    has_shortage = False
+    for line in order.lines:
+        live = get_live_stock(db, line.item_id)
+        if live.qty_base < line.qty_ordered:
+            has_shortage = True
+            total_shortage += line.qty_ordered - live.qty_base
+
+    if has_shortage:
+        order.status = SalesOrderStatus.SHORTAGE_WARNING
+        order.shortage_qty = total_shortage.quantize(Decimal("0.0001"))
+    else:
+        order.status = SalesOrderStatus.CONFIRMED
+        order.shortage_qty = Decimal("0.0000")
+
+    db.flush()
+    record_audit_event(
+        db,
+        action="UPDATE",
+        entity_type="sales_orders",
+        entity_id=str(order.id),
+        user_id=current_user.id,
+        role=current_user.role.value,
+        before_json=before_dict,
+        after_json=model_to_audit_dict(order),
+    )
+    return hydrate_order(db, order)
+
+
+def reject_sales_order(
+    db: Session,
+    *,
+    order_id: uuid.UUID,
+    reason: str,
+    current_user: User,
+) -> OrderResponse:
+    """Admin rejects/cancels a pending sales order prior to invoicing."""
+    order = db.get(SalesOrder, order_id)
+    if order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Order '{order_id}' not found.")
+    if order.status in (SalesOrderStatus.INVOICED, SalesOrderStatus.DISPATCHED):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Already invoiced/dispatched orders cannot be rejected. Issue a Credit Note on the invoice instead.",
+        )
+    if order.status == SalesOrderStatus.CANCELLED:
+        return hydrate_order(db, order)
+
+    before_dict = model_to_audit_dict(order)
+    order.status = SalesOrderStatus.CANCELLED
+    order.notes = f"[REJECTED: {reason.strip()}]" + (f" {order.notes}" if order.notes else "")
+    db.flush()
+
+    record_audit_event(
+        db,
+        action="CANCEL",
+        entity_type="sales_orders",
+        entity_id=str(order.id),
+        user_id=current_user.id,
+        role=current_user.role.value,
+        before_json=before_dict,
+        after_json=model_to_audit_dict(order),
+    )
+    return hydrate_order(db, order)
+
+
 def get_order_by_id(db: Session, order_id: uuid.UUID) -> OrderResponse:
     order = db.get(SalesOrder, order_id)
     if order is None:
@@ -350,22 +474,34 @@ def check_order_availability(db: Session, order_id: uuid.UUID) -> OrderAvailabil
 # ---------------------------------------------------------------------------
 # MODULE B: GST INVOICES, CREDIT NOTES & PAYMENTS
 # ---------------------------------------------------------------------------
-def _generate_sequential_invoice_number(db: Session) -> str:
-    year = date.today().year
-    prefix = f"INV-{year}-"
-    count = db.scalar(
-        select(func.count(Invoice.id)).where(Invoice.invoice_number.like(f"{prefix}%"))
-    ) or 0
-    return f"{prefix}{count + 1:04d}"
+def _generate_sequential_invoice_number(db: Session, ref_date: date | None = None) -> str:
+    fy = get_indian_financial_year(ref_date)
+    prefix = f"INV-{fy}-"
+    existing_nums = db.scalars(
+        select(Invoice.invoice_number).where(Invoice.invoice_number.like(f"{prefix}%"))
+    ).all()
+    max_seq = 0
+    for num in existing_nums:
+        try:
+            max_seq = max(max_seq, int(num.split("-")[-1]))
+        except (ValueError, IndexError):
+            pass
+    return f"{prefix}{max(max_seq, len(existing_nums)) + 1:04d}"
 
 
-def _generate_sequential_credit_note_number(db: Session) -> str:
-    year = date.today().year
-    prefix = f"CN-{year}-"
-    count = db.scalar(
-        select(func.count(CreditNote.id)).where(CreditNote.credit_note_number.like(f"{prefix}%"))
-    ) or 0
-    return f"{prefix}{count + 1:04d}"
+def _generate_sequential_credit_note_number(db: Session, ref_date: date | None = None) -> str:
+    fy = get_indian_financial_year(ref_date)
+    prefix = f"CN-{fy}-"
+    existing_nums = db.scalars(
+        select(CreditNote.credit_note_number).where(CreditNote.credit_note_number.like(f"{prefix}%"))
+    ).all()
+    max_seq = 0
+    for num in existing_nums:
+        try:
+            max_seq = max(max_seq, int(num.split("-")[-1]))
+        except (ValueError, IndexError):
+            pass
+    return f"{prefix}{max(max_seq, len(existing_nums)) + 1:04d}"
 
 
 def hydrate_invoice(db: Session, invoice: Invoice) -> InvoiceResponse:
@@ -533,6 +669,161 @@ def approve_order_to_invoice(
     return hydrate_invoice(db, invoice)
 
 
+def partial_fulfill_order(
+    db: Session,
+    *,
+    order_id: uuid.UUID,
+    current_user: User,
+) -> PartialFulfillResponse:
+    """Fulfill available finished-goods stock as a GST Invoice and spawn a pending backorder
+    for any unfulfilled shortage quantity. Never invoices unavailable stock."""
+    order = db.get(SalesOrder, order_id)
+    if order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Order '{order_id}' not found.")
+    if order.status in (SalesOrderStatus.INVOICED, SalesOrderStatus.DISPATCHED, SalesOrderStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Order in status '{order.status.value}' cannot be partially fulfilled.",
+        )
+
+    customer = db.get(Customer, order.customer_id)
+    if customer is None or not customer.is_active:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Customer is inactive or missing.")
+
+    lock_items_for_mutation(db, [l.item_id for l in order.lines])
+
+    fulfilled_items: list[tuple[SalesOrderLine, Decimal]] = []
+    backorder_items: list[tuple[SalesOrderLine, Decimal]] = []
+    total_fulfilled = Decimal("0.0000")
+    total_backorder = Decimal("0.0000")
+
+    for line in order.lines:
+        live = get_live_stock(db, line.item_id)
+        avail = max(Decimal("0.0000"), live.qty_base)
+        qty_to_bill = min(line.qty_ordered, avail).quantize(Decimal("0.0001"))
+        rem = (line.qty_ordered - qty_to_bill).quantize(Decimal("0.0001"))
+        if qty_to_bill > Decimal("0.0000"):
+            fulfilled_items.append((line, qty_to_bill))
+            total_fulfilled += qty_to_bill
+        if rem > Decimal("0.0000"):
+            backorder_items.append((line, rem))
+            total_backorder += rem
+
+    if total_fulfilled <= Decimal("0.0000"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Zero finished-goods stock available to partially fulfill this order.",
+        )
+
+    inv_num = _generate_sequential_invoice_number(db)
+    invoice = Invoice(
+        sales_order_id=order.id,
+        customer_id=customer.id,
+        created_by=current_user.id,
+        invoice_number=inv_num,
+        invoice_date=date.today(),
+        status=InvoiceStatus.POSTED,
+        taxable_amount=Decimal("0.00"),
+        cgst_amount=Decimal("0.00"),
+        sgst_amount=Decimal("0.00"),
+        igst_amount=Decimal("0.00"),
+        grand_total=Decimal("0.00"),
+        notes=f"Partial fulfillment of order {order.id}",
+    )
+    db.add(invoice)
+    db.flush()
+
+    total_taxable = Decimal("0.00")
+    total_cgst = Decimal("0.00")
+    total_sgst = Decimal("0.00")
+    total_igst = Decimal("0.00")
+    grand_total = Decimal("0.00")
+
+    for line, qty_bill in fulfilled_items:
+        item = db.get(Item, line.item_id)
+        taxable_val = (qty_bill * line.unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        cgst, sgst, igst, _ = compute_gst_split(taxable_val, item.gst_rate, customer.state_code)
+        line_total = taxable_val + cgst + sgst + igst
+
+        total_taxable += taxable_val
+        total_cgst += cgst
+        total_sgst += sgst
+        total_igst += igst
+        grand_total += line_total
+
+        db.add(
+            InvoiceLine(
+                invoice_id=invoice.id,
+                item_id=item.id,
+                qty=qty_bill,
+                unit_price=line.unit_price,
+                taxable_amount=taxable_val,
+                gst_rate=item.gst_rate,
+                cgst_amount=cgst,
+                sgst_amount=sgst,
+                igst_amount=igst,
+                line_total=line_total,
+            )
+        )
+        # Keep original order line matched to invoiced quantity
+        line.qty_ordered = qty_bill
+
+    invoice.taxable_amount = total_taxable
+    invoice.cgst_amount = total_cgst
+    invoice.sgst_amount = total_sgst
+    invoice.igst_amount = total_igst
+    invoice.grand_total = grand_total
+    order.status = SalesOrderStatus.INVOICED
+    order.shortage_qty = Decimal("0.0000")
+    db.flush()
+
+    backorder_resp: OrderResponse | None = None
+    if backorder_items:
+        backorder = SalesOrder(
+            customer_id=order.customer_id,
+            created_by=order.created_by,
+            order_date=date.today(),
+            status=SalesOrderStatus.SHORTAGE_WARNING,
+            shortage_qty=total_backorder.quantize(Decimal("0.0001")),
+            notes=f"Pending backorder from partial fulfillment of {inv_num}",
+        )
+        db.add(backorder)
+        db.flush()
+        for src_line, bo_qty in backorder_items:
+            db.add(
+                SalesOrderLine(
+                    sales_order_id=backorder.id,
+                    item_id=src_line.item_id,
+                    qty_ordered=bo_qty,
+                    unit_price=src_line.unit_price,
+                )
+            )
+        db.flush()
+        db.refresh(backorder)
+        backorder_resp = hydrate_order(db, backorder)
+
+    record_audit_event(
+        db,
+        action="CREATE",
+        entity_type="invoices",
+        entity_id=str(invoice.id),
+        user_id=current_user.id,
+        role=current_user.role.value,
+        after_json={
+            **model_to_audit_dict(invoice),
+            "partial_fulfill": True,
+            "backorder_qty": str(total_backorder),
+        },
+    )
+
+    return PartialFulfillResponse(
+        invoice=hydrate_invoice(db, invoice),
+        backorder=backorder_resp,
+        fulfilled_qty=total_fulfilled.quantize(Decimal("0.0001")),
+        backorder_qty=total_backorder.quantize(Decimal("0.0001")),
+    )
+
+
 def get_invoice_by_id(db: Session, invoice_id: uuid.UUID) -> InvoiceResponse:
     invoice = db.get(Invoice, invoice_id)
     if invoice is None:
@@ -545,10 +836,15 @@ def list_invoices(
     *,
     customer_id: uuid.UUID | None = None,
     status_filter: str | None = None,
+    current_user: User | None = None,
     page: int = 1,
     page_size: int = 50,
 ) -> InvoiceListResponse:
     query = select(Invoice)
+    if current_user and current_user.role.value == "SALESMAN":
+        query = query.outerjoin(SalesOrder, Invoice.sales_order_id == SalesOrder.id).where(
+            (SalesOrder.created_by == current_user.id) | (Invoice.created_by == current_user.id)
+        )
     if customer_id is not None:
         query = query.where(Invoice.customer_id == customer_id)
     if status_filter:
@@ -580,9 +876,33 @@ def create_credit_note(
     invoice = db.get(Invoice, invoice_id)
     if invoice is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Invoice '{invoice_id}' not found.")
+    if invoice.status == InvoiceStatus.CANCELLED_BY_CN:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invoice '{invoice.invoice_number}' is already cancelled by a Credit Note.",
+        )
+
+    condition_norm = (payload.return_condition or "SALEABLE").strip()
+    if payload.restock_items:
+        if not invoice.dispatches:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot restock items for an invoice that has not been dispatched.",
+            )
+        if any(bad in condition_norm.upper() for bad in ("DAMAGED", "SPOILED", "UNSALEABLE", "EXPIRED", "REJECTED")):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Returned goods with condition '{condition_norm}' cannot be restocked to saleable finished-goods stock.",
+            )
 
     credit_amount = payload.amount if payload.amount is not None else invoice.grand_total
     credit_amount = credit_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    existing_cn_total = sum((c.total_credit_amount for c in invoice.credit_notes), Decimal("0.00"))
+    if existing_cn_total + credit_amount > invoice.grand_total:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Credit Note total cannot exceed invoice grand total.",
+        )
 
     cn_num = _generate_sequential_credit_note_number(db)
     cn = CreditNote(
@@ -591,6 +911,7 @@ def create_credit_note(
         credit_note_number=cn_num,
         credit_date=date.today(),
         reason=payload.reason,
+        return_condition=condition_norm,
         restock_items=payload.restock_items,
         total_credit_amount=credit_amount,
     )
@@ -598,18 +919,25 @@ def create_credit_note(
     db.flush()
 
     # Reversal update
-    if credit_amount >= invoice.grand_total:
+    if existing_cn_total + credit_amount >= invoice.grand_total:
         invoice.status = InvoiceStatus.CANCELLED_BY_CN
 
-    # Atomically return stock if restock_items is requested
+    # Atomically return verified saleable stock using original dispatch cost where available
     if payload.restock_items:
+        alloc_cost_by_item: dict[uuid.UUID, Decimal] = {}
+        for disp in invoice.dispatches:
+            for dl in disp.lines:
+                if dl.batch_allocations:
+                    alloc_cost_by_item[dl.item_id] = dl.batch_allocations[0].unit_cost_base
+
         for line in invoice.lines:
+            restore_cost = alloc_cost_by_item.get(line.item_id) or line.unit_price
             record_inward_movement(
                 db,
                 item_id=line.item_id,
                 txn_type=LedgerTxnType.CREDIT_NOTE_RETURN,
                 qty_base=line.qty,
-                unit_cost_base=line.unit_price,
+                unit_cost_base=restore_cost,
                 batch_code=line.batch_code,
                 ref_type="CREDIT_NOTE",
                 ref_id=cn.id,
@@ -635,6 +963,7 @@ def create_credit_note(
         invoice_number=invoice.invoice_number,
         credit_date=cn.credit_date,
         reason=cn.reason,
+        return_condition=cn.return_condition,
         restock_items=cn.restock_items,
         total_credit_amount=cn.total_credit_amount,
         created_by=cn.created_by,
@@ -1038,19 +1367,21 @@ def generate_invoice_pdf(db: Session, invoice_id: uuid.UUID) -> io.BytesIO:
         leading=11,
     )
 
+    from app.core.config import settings
     story.append(Paragraph("TAX INVOICE", title_style))
-    story.append(Paragraph("FactoryFlow Snacks Private Limited &bull; Tamil Nadu (State Code: 33)", subtitle_style))
-    story.append(Paragraph("GSTIN: 33AAAAA0000A1Z5", subtitle_style))
+    story.append(Paragraph(f"{settings.COMPANY_NAME} &bull; {settings.COMPANY_STATE_CODE} (State Code: 33)", subtitle_style))
+    story.append(Paragraph(f"GSTIN: {settings.COMPANY_GSTIN}", subtitle_style))
     story.append(Spacer(1, 14))
 
     # Party Details Table
+    pos_label = "Tamil Nadu (Intra-State)" if customer.state_code.upper() == OUR_STATE_CODE.upper() else f"{customer.state_code.upper()} (Inter-State)"
     party_data = [
         [
             Paragraph("<b>Billed To:</b>", normal_style),
             Paragraph("<b>Invoice Details:</b>", normal_style),
         ],
         [
-            Paragraph(f"<b>{customer.name}</b><br/>State: {customer.state_code}<br/>GSTIN: {customer.gstin or 'URP'}", normal_style),
+            Paragraph(f"<b>{customer.name}</b><br/>Place of Supply: {pos_label}<br/>GSTIN: {customer.gstin or 'URP'}", normal_style),
             Paragraph(f"Invoice No: <b>{invoice.invoice_number}</b><br/>Date: {invoice.invoice_date}<br/>Status: {invoice.status.value}", normal_style),
         ],
     ]
@@ -1067,14 +1398,14 @@ def generate_invoice_pdf(db: Session, invoice_id: uuid.UUID) -> io.BytesIO:
     story.append(party_table)
     story.append(Spacer(1, 14))
 
-    # Line Items Table
+    # Line Items Table (use ASCII 'Rs.' so ReportLab Helvetica WinAnsi never renders missing glyph boxes)
     is_intra = customer.state_code.upper() == OUR_STATE_CODE.upper()
-    headers = ["S.No", "Item Description & Traceability", "Qty (pkt)", "Rate (₹)", "Taxable (₹)"]
+    headers = ["S.No", "Item Description & Traceability", "Qty (pkt)", "Rate (Rs.)", "Taxable (Rs.)"]
     if is_intra:
-        headers.extend(["CGST (₹)", "SGST (₹)"])
+        headers.extend(["CGST (Rs.)", "SGST (Rs.)"])
     else:
-        headers.append("IGST (₹)")
-    headers.append("Total (₹)")
+        headers.append("IGST (Rs.)")
+    headers.append("Total (Rs.)")
 
     table_rows = [headers]
     for idx, line in enumerate(invoice.lines, 1):
@@ -1123,18 +1454,18 @@ def generate_invoice_pdf(db: Session, invoice_id: uuid.UUID) -> io.BytesIO:
 
     # Summary Table
     summary_data = [
-        ["Taxable Amount:", f"₹{invoice.taxable_amount:.2f}"],
+        ["Taxable Amount:", f"Rs. {invoice.taxable_amount:.2f}"],
     ]
     if is_intra:
-        summary_data.append(["CGST (2.5%):", f"₹{invoice.cgst_amount:.2f}"])
-        summary_data.append(["SGST (2.5%):", f"₹{invoice.sgst_amount:.2f}"])
+        summary_data.append(["CGST (2.5%):", f"Rs. {invoice.cgst_amount:.2f}"])
+        summary_data.append(["SGST (2.5%):", f"Rs. {invoice.sgst_amount:.2f}"])
     else:
-        summary_data.append(["IGST (5.0%):", f"₹{invoice.igst_amount:.2f}"])
+        summary_data.append(["IGST (5.0%):", f"Rs. {invoice.igst_amount:.2f}"])
 
     summary_data.extend([
-        ["Grand Total:", f"₹{invoice.grand_total:.2f}"],
-        ["Amount Paid:", f"₹{amount_paid:.2f}"],
-        ["Balance Due:", f"₹{balance_due:.2f}"],
+        ["Grand Total:", f"Rs. {invoice.grand_total:.2f}"],
+        ["Amount Paid:", f"Rs. {amount_paid:.2f}"],
+        ["Balance Due:", f"Rs. {balance_due:.2f}"],
     ])
 
     sum_table = Table(summary_data, colWidths=[120, 100], hAlign="RIGHT")

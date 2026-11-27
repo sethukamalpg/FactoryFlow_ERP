@@ -67,6 +67,7 @@ class ItemCreate(BaseModel):
     display_unit: str = Field(..., max_length=16, description="Unit for display (kg, L, carton, pkt)")
     conversion_factor: Decimal = Field(default=Decimal("1.0000"), ge=Decimal("0.0001"))
     gst_rate: Decimal = Field(default=Decimal("5.0000"), ge=Decimal("0.0000"))
+    reorder_level: Decimal = Field(default=Decimal("0.0000"), ge=Decimal("0.0000"))
     hsn_code: str | None = Field(default=None, max_length=8)
     is_active: bool = True
 
@@ -86,6 +87,7 @@ class ItemUpdate(BaseModel):
     display_unit: str | None = None
     conversion_factor: Decimal | None = None
     gst_rate: Decimal | None = None
+    reorder_level: Decimal | None = Field(default=None, ge=Decimal("0.0000"))
     hsn_code: str | None = None
     is_active: bool | None = None
 
@@ -99,6 +101,7 @@ class ItemResponse(BaseModel):
     display_unit: str
     conversion_factor: Decimal
     gst_rate: Decimal
+    reorder_level: Decimal = Decimal("0.0000")
     hsn_code: str | None = None
     is_active: bool
     created_at: datetime

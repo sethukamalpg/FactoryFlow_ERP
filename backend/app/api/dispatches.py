@@ -4,9 +4,10 @@ from __future__ import annotations
 import uuid
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.dependencies.auth import auditor_read_only_guard, require_roles
@@ -69,18 +70,9 @@ def create_dispatch_endpoint(
     return resp
 
 
-@router.get("/{id}", response_model=DispatchResponse, status_code=status.HTTP_200_OK)
-def get_dispatch_endpoint(
-    id: uuid.UUID,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(_dispatch_readers),
-) -> DispatchResponse:
-    disp = db.get(Dispatch, id)
-    if disp is None:
-        raise HTTPException(status_code=404, detail="Dispatch not found.")
-
+def _build_dispatch_response(disp: Dispatch) -> DispatchResponse:
     invoice = disp.invoice
-    customer = invoice.customer
+    customer = invoice.customer if invoice else None
 
     lines_detail: list[DispatchLineDetail] = []
     for dl in disp.lines:
@@ -108,7 +100,7 @@ def get_dispatch_endpoint(
     return DispatchResponse(
         id=disp.id,
         invoice_id=disp.invoice_id,
-        invoice_number=invoice.invoice_number,
+        invoice_number=invoice.invoice_number if invoice else "",
         customer_name=customer.name if customer else "",
         dispatch_date=disp.dispatch_date,
         vehicle_number=disp.vehicle_number,
@@ -118,3 +110,42 @@ def get_dispatch_endpoint(
         created_at=disp.created_at,
         lines=lines_detail,
     )
+
+
+@router.get("", status_code=status.HTTP_200_OK)
+def list_dispatches_endpoint(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_dispatch_readers),
+) -> dict[str, object]:
+    """List FEFO dispatches in reverse chronological order."""
+    total = db.scalar(select(func.count(Dispatch.id))) or 0
+    offset = (page - 1) * page_size
+    rows = db.scalars(
+        select(Dispatch)
+        .options(
+            joinedload(Dispatch.invoice).joinedload(Invoice.customer),
+            joinedload(Dispatch.lines).joinedload(DispatchLine.item),
+            joinedload(Dispatch.lines).joinedload(DispatchLine.batch_allocations),
+        )
+        .order_by(Dispatch.dispatch_date.desc(), Dispatch.created_at.desc())
+        .offset(offset)
+        .limit(page_size)
+    ).unique().all()
+    return {
+        "items": [_build_dispatch_response(d).model_dump() for d in rows],
+        "total": int(total),
+    }
+
+
+@router.get("/{id}", response_model=DispatchResponse, status_code=status.HTTP_200_OK)
+def get_dispatch_endpoint(
+    id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_dispatch_readers),
+) -> DispatchResponse:
+    disp = db.get(Dispatch, id)
+    if disp is None:
+        raise HTTPException(status_code=404, detail="Dispatch not found.")
+    return _build_dispatch_response(disp)

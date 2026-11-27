@@ -118,8 +118,11 @@ class ScaledIngredientLine(BaseModel):
     sku: str
     name: str
     base_unit: str
+    display_unit: str = ""
+    conversion_factor: Decimal = Decimal("1.0000")
     standard_batch_qty: Decimal
     scaled_required_qty: Decimal
+    scaled_required_qty_display: Decimal = Decimal("0.0000")
 
 
 class ScaledPackagingLine(BaseModel):
@@ -168,14 +171,37 @@ class ProductionRunCreate(BaseModel):
     good_output_packets: int = Field(..., ge=0, description="Good finished retail packets produced")
     damaged_pouches: int = Field(default=0, ge=0, description="Damaged pouches during packaging (PROD_WASTAGE)")
     cartons_used: int = Field(default=0, ge=0, description="Master cartons consumed (PROD_ISSUE)")
+    scrap_qty_base: Decimal = Field(default=Decimal("0.0000"), ge=Decimal("0.0000"), description="Wastage / process scrap recorded in base unit")
     labour_cost: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"), description="Direct labour cost for batch")
-    overhead_cost: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"), description="Overhead (power/gas) allocated to batch")
+    overhead_cost: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"), description="Power / gas & factory overhead allocated to batch")
     manufacturing_date: date | None = Field(default=None, description="Manufacturing date of the batch")
     run_date: date | None = Field(default=None, description="Alias for manufacturing_date")
     shelf_life_days: int | None = Field(default=None, gt=0, description="Optional shelf life override in days")
     notes: str | None = Field(default=None, max_length=500)
     pouch_item_id: uuid.UUID | None = Field(default=None, description="Optional override for pouch item")
     carton_item_id: uuid.UUID | None = Field(default=None, description="Optional override for carton item")
+
+
+class ProductionRunStart(BaseModel):
+    product_variant_id: uuid.UUID = Field(..., description="Target finished product variant")
+    planned_packets: int = Field(..., gt=0, description="Target packets planned for this production run")
+    actual_raw_materials: list[ActualRawMaterialInput] = Field(..., min_length=1, description="Actual raw materials issued to floor")
+    manufacturing_date: date | None = Field(default=None, description="Manufacturing date of the batch")
+    run_date: date | None = Field(default=None, description="Alias for manufacturing_date")
+    shelf_life_days: int | None = Field(default=None, gt=0, description="Optional shelf life override in days")
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class ProductionRunComplete(BaseModel):
+    good_output_packets: int = Field(..., ge=0, description="Good finished retail packets produced")
+    damaged_pouches: int = Field(default=0, ge=0, description="Damaged pouches during packaging (PROD_WASTAGE)")
+    cartons_used: int = Field(default=0, ge=0, description="Master cartons consumed (PROD_ISSUE)")
+    scrap_qty_base: Decimal = Field(default=Decimal("0.0000"), ge=Decimal("0.0000"), description="Wastage / process scrap in base unit")
+    labour_cost: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"), description="Direct labour cost")
+    overhead_cost: Decimal = Field(default=Decimal("0.00"), ge=Decimal("0.00"), description="Power / gas & factory overhead")
+    notes: str | None = Field(default=None, max_length=500)
+    pouch_item_id: uuid.UUID | None = None
+    carton_item_id: uuid.UUID | None = None
 
 
 class ProductionRunCostUpdate(BaseModel):
@@ -235,6 +261,7 @@ class ProductionRunResponse(BaseModel):
     good_output_packets: int | None = None
     damaged_pouches: int | None = 0
     cartons_used: int | None = 0
+    scrap_qty_base: Decimal = Decimal("0.0000")
     scaling_factor: Decimal | None = None
     batch_code: str | None = None
     manufacturing_date: date
@@ -264,4 +291,28 @@ class ProductionRunListResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+
+
+class DemandPlanVariantItem(BaseModel):
+    product_variant_id: uuid.UUID
+    item_id: uuid.UUID
+    sku: str
+    name: str
+    pack_weight_g: Decimal
+    base_yield_weight_g: Decimal
+    packets_per_batch: int
+    open_order_qty: Decimal
+    live_fg_stock: Decimal
+    in_progress_qty: Decimal
+    net_deficit_packets: int
+    recommended_batches: int
+    recommended_packets: int
+    open_order_count: int
+
+
+class ProductionDemandPlanResponse(BaseModel):
+    items: list[DemandPlanVariantItem]
+    total_open_orders: int
+    variants_needing_production: int
+
 

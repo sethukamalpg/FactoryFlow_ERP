@@ -183,6 +183,10 @@ class ProductionRun(Base):
     damaged_pouches: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0,
                                                          server_default=text("0"))
     cartons_used: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    scrap_qty_base: Mapped[Decimal] = mapped_column(
+        Numeric(14, 4), nullable=False, default=Decimal("0.0000"), server_default=text("0.0000"),
+        comment="Wastage / process scrap recorded in grams or units"
+    )
 
     # Costing (Step 8: can be updated after completion)
     labour_cost: Mapped[Decimal] = mapped_column(
@@ -227,6 +231,7 @@ class ProductionRun(Base):
         CheckConstraint("good_output_packets IS NULL OR good_output_packets >= 0", name="ck_pr_good_output_nonneg"),
         CheckConstraint("damaged_pouches IS NULL OR damaged_pouches >= 0", name="ck_pr_damaged_pouches_nonneg"),
         CheckConstraint("cartons_used IS NULL OR cartons_used >= 0", name="ck_pr_cartons_used_nonneg"),
+        CheckConstraint("scrap_qty_base >= 0", name="ck_pr_scrap_qty_nonneg"),
         CheckConstraint("scaling_factor IS NULL OR scaling_factor > 0", name="ck_pr_scaling_factor_pos"),
     )
 

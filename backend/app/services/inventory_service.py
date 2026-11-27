@@ -472,3 +472,98 @@ def consume_stock_fifo(
         allocations=allocations,
         ledger_entry=ledger_entry,
     )
+
+
+# ---------------------------------------------------------------------------
+# 5. STOCK ADJUSTMENT (AUTHORIZED POSITIVE OR NEGATIVE CORRECTION)
+# ---------------------------------------------------------------------------
+@dataclasses.dataclass(frozen=True)
+class StockAdjustmentResult:
+    adjustment: StockAdjustment
+    ledger_entry: StockLedger
+    item: Item
+    qty_delta_base: Decimal
+    qty_delta_display: Decimal
+
+
+def record_stock_adjustment(
+    db: Session,
+    *,
+    item_id: uuid.UUID,
+    reason: str,
+    created_by: uuid.UUID,
+    qty_delta_display: Decimal | None = None,
+    qty_delta_base: Decimal | None = None,
+    unit_cost_display: Decimal | None = None,
+) -> StockAdjustmentResult:
+    """Create an authorized stock adjustment (+in / -out), ledger entry, and FIFO layer sync."""
+    lock_items_for_mutation(db, [item_id])
+    item = db.get(Item, item_id)
+    if item is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Item {item_id} not found.")
+
+    conv = item.conversion_factor if item.conversion_factor > Decimal("0.0000") else Decimal("1.0000")
+    if qty_delta_base is None:
+        if qty_delta_display is None:
+            raise HTTPException(status_code=400, detail="Provide qty_delta_display or qty_delta_base.")
+        resolved_delta_base = (Decimal(str(qty_delta_display)) * conv).quantize(Decimal("0.0001"))
+    else:
+        resolved_delta_base = Decimal(str(qty_delta_base)).quantize(Decimal("0.0001"))
+
+    if resolved_delta_base == Decimal("0.0000"):
+        raise HTTPException(status_code=400, detail="Adjustment quantity must be non-zero.")
+
+    adj = StockAdjustment(
+        item_id=item.id,
+        created_by=created_by,
+        qty_delta_base=resolved_delta_base,
+        reason=reason.strip(),
+        created_at=datetime.now(timezone.utc),
+    )
+    db.add(adj)
+    db.flush()
+
+    if resolved_delta_base > Decimal("0.0000"):
+        # Positive adjustment creates inward ledger row + FIFO layer
+        if unit_cost_display is not None:
+            resolved_cost_base = (Decimal(str(unit_cost_display)) / conv).quantize(Decimal("0.000001"))
+        else:
+            last_layer = db.scalars(
+                select(FifoCostLayer)
+                .where(FifoCostLayer.item_id == item.id)
+                .order_by(FifoCostLayer.created_at.desc())
+            ).first()
+            resolved_cost_base = last_layer.unit_cost_base if last_layer else Decimal("0.000001")
+
+        ledger_entry, _ = record_inward_movement(
+            db,
+            item_id=item.id,
+            txn_type=LedgerTxnType.ADJUSTMENT_IN,
+            qty_base=resolved_delta_base,
+            unit_cost_base=resolved_cost_base,
+            batch_code=f"ADJ-{adj.id.hex[:6].upper()}",
+            ref_type="STOCK_ADJUSTMENT",
+            ref_id=adj.id,
+            created_by=created_by,
+        )
+    else:
+        # Negative adjustment uses strict FIFO consumption + negative-stock block
+        cons = consume_stock_fifo(
+            db,
+            item_id=item.id,
+            txn_type=LedgerTxnType.ADJUSTMENT_OUT,
+            qty_base=abs(resolved_delta_base),
+            ref_type="STOCK_ADJUSTMENT",
+            ref_id=adj.id,
+            created_by=created_by,
+        )
+        ledger_entry = cons.ledger_entry
+
+    qty_delta_display_out = (resolved_delta_base / conv).quantize(Decimal("0.0001"))
+    return StockAdjustmentResult(
+        adjustment=adj,
+        ledger_entry=ledger_entry,
+        item=item,
+        qty_delta_base=resolved_delta_base,
+        qty_delta_display=qty_delta_display_out,
+    )

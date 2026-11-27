@@ -73,3 +73,8 @@ backend/*firebase*.json
 
 # --- Problem Statement (keep for reference) ---
 # *.pdf
+
+secrets/
+*service-account*.json
+.env
+.env.*
