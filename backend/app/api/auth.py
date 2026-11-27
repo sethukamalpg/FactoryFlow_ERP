@@ -273,31 +273,3 @@ def toggle_user_active(
     db.commit()
     db.refresh(user)
     return UserResponse.model_validate(user)
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
-from app.core.firebase_auth import verify_firebase_token
-from app.dependencies import get_db
-from app.models.user import User  # Adjust import to your user model
-
-router = APIRouter()
-
-@router.get("/me")
-def get_current_user_profile(
-    decoded_token: dict = Depends(verify_firebase_token),
-    db: Session = Depends(get_db)
-):
-    firebase_uid = decoded_token.get("uid")
-    email = decoded_token.get("email")
-
-    # Look up the user in PostgreSQL
-    user = db.query(User).filter(User.firebase_uid == firebase_uid).first()
-    if not user:
-        # Or automatically provision/link the user here
-        raise HTTPException(status_code=404, detail="User not found in system")
-
-    return {
-        "id": user.id,
-        "email": user.email,
-        "role": user.role,
-        "name": getattr(user, "name", email)
-    }
