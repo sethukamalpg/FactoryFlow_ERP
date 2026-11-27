@@ -51,7 +51,7 @@ def _guard_demo_endpoint(request: Request, require_admin_in_prod: bool = False, 
 def _ensure_demo_user(db: Session, role: UserRole) -> User:
     r_name = role.value.lower()
     user = db.query(User).filter(
-        or_(User.role == role, User.username == r_name, User.email == f"{r_name}@factoryflow.in")
+        or_(User.username == r_name, User.email == f"{r_name}@factoryflow.in")
     ).first()
     if not user:
         user = User(
@@ -66,6 +66,8 @@ def _ensure_demo_user(db: Session, role: UserRole) -> User:
         db.commit()
         db.refresh(user)
     else:
+        user.username = r_name
+        user.hashed_password = hash_password("FactoryFlow@123")
         user.role = role
         user.is_active = True
         db.commit()

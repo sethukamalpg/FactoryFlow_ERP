@@ -86,7 +86,20 @@ function LoginScreen() {
         if (isSignUp) {
           await register(trimmedEmail, password);
         } else {
-          await login(trimmedEmail, password);
+          try {
+            await login(trimmedEmail, password);
+          } catch (fbErr: unknown) {
+            const fbMsg = (fbErr as Error).message || "";
+            if (
+              fbMsg.includes("auth/invalid-credential") ||
+              fbMsg.includes("auth/user-not-found") ||
+              fbMsg.includes("auth/wrong-password")
+            ) {
+              await loginLocal(trimmedEmail, password);
+            } else {
+              throw fbErr;
+            }
+          }
         }
       } else {
         await loginLocal(trimmedEmail, password);
